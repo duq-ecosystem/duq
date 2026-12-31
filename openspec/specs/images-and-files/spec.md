@@ -64,3 +64,10 @@ Allows Duq's owner to send photos and files (with or without captions) and ask a
 #### Scenario: Pipeline: MCP client, remote engine, mcpbridge, and native engine deliver tool result image blobs
 - **WHEN** an MCP tool or built-in tool returns a `tools.Result` containing text and an `image/jpeg` `tools.Blob` across `connectors/mcp`, `engine/remote`, `engine/mcpbridge`, and `engine/native`
 - **THEN** `connectors/mcp` populates `Result.Blobs` with the decoded bytes, `engine/remote` round-trips `ToolResult.blobs`, `mcpbridge` delivers `*mcp.ImageContent` to `claude`/`antigravity` while recording only the compact `[image: image/jpeg, ...]` note in `Taken()` `ToolResponse` parts, and `native` sends the `role: "tool"` text followed by a `role: "user"` `image_url` data URI in the next completion request
+
+### Requirement: Zero-base64 turn blob delivery via send_file
+On `channel.MediaSender` turns, `agent` SHALL record non-empty `tools.Result.Blobs` per turn as `blob_1`, `blob_2`, ... (and `"latest"`), appending `[blob_id=blob_<n> mime=<mime> bytes=<len>]` to `Result.Content`. `send_file` SHALL accept `blob_id` (mutually exclusive with `content` and `data_base64`), default `mime_type` from `blob.MimeType`, and send raw bytes within `DUQ_MEDIA_SEND_MAX_BYTES`.
+
+#### Scenario: Pipeline: send_file delivers turn tool blobs without base64
+- **WHEN** tool calls in a `channel.MediaSender` turn return `tools.Result.Blobs` and the model invokes `send_file` with `blob_id` (`"blob_1"`, `"latest"`, unknown IDs, or conflicting payload fields)
+- **THEN** `agent` appends `[blob_id=blob_<n> mime=<mime> bytes=<len>]` to each tool result, delivers matching blobs via `SendPhoto` or `SendDocument` using `blob.MimeType` when `mime_type` is omitted, isolates blobs across turns, and rejects unknown IDs, empty turn blobs, oversized payloads, or multiple payload sources
