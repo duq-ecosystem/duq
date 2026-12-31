@@ -292,3 +292,108 @@ func TestPipelineCoreWiresFailureAlertsToAgentNotifyWithoutSelfTriggeringLoops(t
 		}
 	})
 }
+
+func TestCoreWiresTokenAlertsToAgentNotifyWithoutSelfTriggeringLoops(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var logBuf bytes.Buffer
+		log := slog.New(telemetry.WrapSlogHandler(slog.NewJSONHandler(&logBuf, nil)))
+		col, err := telemetry.New(telemetry.Config{
+			TokenWarnThreshold: 1000,
+			TokenWarnWindow:    15 * time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+				t.Errorf("Shutdown: %v", shutErr)
+			}
+		}()
+
+		ch := channeltest.New("telegram")
+		id := identitytest.New()
+		if err := id.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		j := journaltest.New()
+
+		var (
+			step            int
+			sawWatchdogTurn bool
+		)
+		wrappedEng := col.WrapEngine("antigravity", "gemini-4", "default", enginetest.New(func(_ context.Context, req engine.Request) (engine.Reply, error) {
+			step++
+			switch step {
+			case 1:
+				// Startup version greeting (kind="version").
+				return engine.Reply{
+					Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY"),
+					Usage:   dialog.Usage{InputTokens: 100, OutputTokens: 5},
+				}, nil
+			case 2:
+				// Owner message crosses 1000 effective tokens -> fires 1x token watchdog alert.
+				return engine.Reply{
+					Message: dialog.TextMessage(dialog.Assistant, "Готово."),
+					Usage:   dialog.Usage{InputTokens: 1500, OutputTokens: 50},
+				}, nil
+			case 3:
+				// Resulting kind="notice" [token watchdog] turn burns 5000 uncached tokens (5x threshold!) -> MUST NOT self-trigger 2x/4x!
+				last := req.Messages[len(req.Messages)-1].Text()
+				sawWatchdogTurn = strings.Contains(last, "[token watchdog] Abnormal token usage")
+				return engine.Reply{
+					Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY"),
+					Usage:   dialog.Usage{InputTokens: 5000, OutputTokens: 10},
+				}, nil
+			default:
+				return engine.Reply{
+					Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY"),
+					Usage:   dialog.Usage{InputTokens: 5000, OutputTokens: 10},
+				}, nil
+			}
+		}))
+
+		a, err := agent.New(agent.Parts{
+			Log:        log,
+			Engine:     wrappedEng,
+			EngineName: "antigravity",
+			Gate:       approval.NewGate(staticToolSource{}),
+			Tools: func(src tools.Source) tools.Provider {
+				return tools.ProviderFunc(func(ctx context.Context) ([]tools.Tool, error) { return src.List(ctx) })
+			},
+			Journal:        j,
+			Identity:       id,
+			Fits:           func(engine.Request) bool { return true },
+			KeepTurns:      2,
+			Version:        agent.Version{Name: "1.0.0", Notes: func(string) ([]agent.Note, error) { return nil, nil }},
+			DefaultChannel: "telegram",
+			Channels:       []channel.Channel{ch.Approvals()},
+			StartTurn:      startAgentTurn(col),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &server{telemetry: col, log: log, agent: a, end: func(error) {}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if err := a.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		col.SetTokenAlert(srv.notifyTokenAlert)
+
+		agentDone := make(chan error, 1)
+		go func() { agentDone <- a.Run(ctx) }()
+		synctest.Wait()
+
+		ch.Deliver(channel.Inbound{ID: "m1", Sender: "42", Address: "42", Text: "проверь заметки"})
+		synctest.Wait()
+
+		cancel()
+		if err := <-agentDone; err != nil {
+			t.Fatal(err)
+		}
+		if !sawWatchdogTurn || step != 3 {
+			t.Fatalf("sawWatchdogTurn=%v step=%d, want true and exact 3 steps (greeting + owner turn + 1 non-recursive watchdog notice)", sawWatchdogTurn, step)
+		}
+	})
+}

@@ -17,7 +17,7 @@ import (
 func TestPipelineRollingWindowTokenWatchdogEmitsExponentialAlertsAndResets(t *testing.T) {
 	t.Parallel()
 
-	if telemetry.DefaultTokenWarnThreshold != 200_000 || telemetry.DefaultTokenWarnWindow != 15*time.Minute {
+	if telemetry.DefaultTokenWarnThreshold != 1_000_000 || telemetry.DefaultTokenWarnWindow != 15*time.Minute {
 		t.Fatalf("unexpected defaults: threshold=%d window=%v", telemetry.DefaultTokenWarnThreshold, telemetry.DefaultTokenWarnWindow)
 	}
 	if got := telemetry.EffectiveStepTokens(150, 40, 50); got != 145 {
@@ -93,9 +93,59 @@ func TestPipelineRollingWindowTokenWatchdogEmitsExponentialAlertsAndResets(t *te
 		t.Fatalf("FormatNotice() = %q", notice)
 	}
 
-	// Simulated Agent.Notify turn right before window end (window - 1ns) adding 999 tokens -> total 1999 (< 2x) -> NO self-loop alert!
+	// Simulated Agent.Notify turn (both StartTurn kind="notice" and standalone [notice]/[token watchdog] requests)
+	// burning 5000 tokens (5x threshold!) MUST NOT fire recursive alerts or inflate the rolling-window bucket,
+	// while still recording truthful span usage attributes.
+	noticeTurnCtx, endNoticeTurn := col.StartTurn(t.Context(), 12, "notice", "telegram")
+	nextUsage = dialog.Usage{InputTokens: 5000, OutputTokens: 10}
+	if _, stepErr := eng.Step(noticeTurnCtx, engine.Request{
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "plain body inside notice turn")},
+	}); stepErr != nil {
+		t.Fatalf("notice StartTurn Step: %v", stepErr)
+	}
+	endNoticeTurn(nil)
+	nestedCheap := col.WrapEngine("native", "gemini-flash", "cheap", fakeEngine(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{
+			Message: dialog.TextMessage(dialog.Assistant, "sub-ok"),
+			Usage:   dialog.Usage{InputTokens: 5000, OutputTokens: 20},
+		}, nil
+	}))
+	outerNoticeEng := col.WrapEngine("native", "gemini-3", "default", fakeEngine(func(stepCtx context.Context, _ engine.Request) (engine.Reply, error) {
+		if _, subErr := nestedCheap.Step(stepCtx, engine.Request{
+			Messages: []dialog.Message{dialog.TextMessage(dialog.User, "plain child ui_task prompt")},
+		}); subErr != nil {
+			t.Errorf("nested cheap step: %v", subErr)
+		}
+		return engine.Reply{
+			Message: dialog.TextMessage(dialog.Assistant, "NO_REPLY"),
+			Usage:   dialog.Usage{InputTokens: 4000, OutputTokens: 5},
+		}, nil
+	}))
+	for _, noticeText := range []string{
+		"[notice]\n[token watchdog] Abnormal token usage on engine native (default).",
+		"[owner language: ru]\n[notice]\nsigned in to connector",
+		"[token watchdog] Abnormal token usage on engine native (default).",
+	} {
+		if _, stepErr := outerNoticeEng.Step(t.Context(), engine.Request{
+			Messages: []dialog.Message{dialog.TextMessage(dialog.User, noticeText)},
+		}); stepErr != nil {
+			t.Fatalf("standalone notice Step(%q): %v", noticeText, stepErr)
+		}
+	}
+	if len(alerts) != 1 {
+		t.Fatalf("notice turns must not self-trigger token watchdog, got %+v", alerts)
+	}
+
+	// Authoritative non-notice StartTurn (kind="message") is NOT suppressed even if the owner quotes "[notice]" or "[token watchdog]".
 	now = now.Add(window - time.Nanosecond)
-	stepWith(900, 99, 0)
+	msgTurnCtx, endMsgTurn := col.StartTurn(t.Context(), 13, "message", "telegram")
+	nextUsage = dialog.Usage{InputTokens: 900, OutputTokens: 99}
+	if _, stepErr := eng.Step(msgTurnCtx, engine.Request{
+		Messages: []dialog.Message{dialog.TextMessage(dialog.User, "[notice]\n[token watchdog] why did this fire?")},
+	}); stepErr != nil {
+		t.Fatalf("owner message Step quoting notice: %v", stepErr)
+	}
+	endMsgTurn(nil)
 	if len(alerts) != 1 {
 		t.Fatalf("alerts at 1999 before window expiry = %+v, want still 1", alerts)
 	}

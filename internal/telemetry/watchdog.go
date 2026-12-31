@@ -16,7 +16,7 @@ import (
 
 const (
 	// DefaultTokenWarnThreshold is the rolling-window effective token threshold (1x milestone) for Duq engine steps.
-	DefaultTokenWarnThreshold int64 = 200_000
+	DefaultTokenWarnThreshold int64 = 1_000_000
 	// DefaultTokenWarnWindow is the rolling time window over which engine step tokens are accumulated.
 	DefaultTokenWarnWindow time.Duration = 15 * time.Minute
 	// DefaultFailureWarnWindow is the rolling time window over which operational failures are accumulated.
@@ -377,6 +377,49 @@ func isObservationNoticeText(txt string) bool {
 		case strings.HasPrefix(line, "[observation: "):
 			return true
 		case line == "[notice]", strings.HasPrefix(line, "[owner language: "):
+			rest = after
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func isTokenWatchdogSuppressed(ctx context.Context, req engine.Request) bool {
+	if kind := turnKindFromContext(ctx); kind != "" {
+		return kind == "notice"
+	}
+	return isTokenNoticeRequest(req)
+}
+
+func isTokenNoticeRequest(req engine.Request) bool {
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		m := req.Messages[i]
+		if m.Role != dialog.User {
+			return false
+		}
+		txt := m.Text()
+		if strings.HasPrefix(txt, "[the turn of the message above failed ") {
+			return false
+		}
+		if isTokenNoticeText(txt) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTokenNoticeText(txt string) bool {
+	rest := strings.TrimSpace(txt)
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "[notice]",
+			strings.HasPrefix(line, "[token watchdog] "),
+			strings.HasPrefix(line, "[observation: "):
+			return true
+		case strings.HasPrefix(line, "[owner language: "):
 			rest = after
 		default:
 			return false

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -398,9 +399,13 @@ func TestPipelineUITaskDomainAllPreSeedsDesktopStateLaunchesAppsViaHostExecWithA
 			switch req.WindowID {
 			case "0xca1c", "0xca1d":
 				return ui.Snapshot{
-					ID:       "calc-snap-1",
-					Title:    "Calculator",
-					Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Equation"}},
+					ID:    "calc-snap-1",
+					Title: "Calculator",
+					Elements: []ui.Element{
+						{Ref: "@e1", Role: "textbox", Name: "Equation"},
+						{Ref: "@e2", Role: "button", Name: "Clear"},
+						{Ref: "@e3", Role: "button", Name: "Equals"},
+					},
 				}, nil
 			case "0x10":
 				return ui.Snapshot{
@@ -749,9 +754,13 @@ func TestUITaskEndSessionAndColdWindowTreeRetry(t *testing.T) {
 					return ui.Snapshot{ID: "cold-empty", Title: "Calculator"}, nil
 				}
 				return ui.Snapshot{
-					ID:       "warm-ready",
-					Title:    "Calculator",
-					Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Display", Value: "0"}},
+					ID:    "warm-ready",
+					Title: "Calculator",
+					Elements: []ui.Element{
+						{Ref: "@e1", Role: "textbox", Name: "Display", Value: "0"},
+						{Ref: "@e2", Role: "button", Name: "Clear"},
+						{Ref: "@e3", Role: "button", Name: "Equals"},
+					},
 				}, nil
 			}
 			return ui.Snapshot{ID: "root-1", Title: "Shell"}, nil
@@ -1679,5 +1688,363 @@ func TestPipelineUITaskCapturesUnmarkedFinalScreenshotBeforeClosingTemporaryTabs
 		if snapWinID != "win-app" || snapMarks == nil || *snapMarks || !snappedBefore {
 			t.Fatalf("screen capture meta = (win=%q, marks=%v, before=%t)", snapWinID, snapMarks, snappedBefore)
 		}
+	})
+}
+
+func TestUITaskObservabilityRealWrapToolEmitsInsideActiveWrapperContext(t *testing.T) {
+	t.Parallel()
+
+	type wrapCtxKey struct{}
+	var (
+		mu      sync.Mutex
+		records []stepRecord
+		inWrap  []bool
+	)
+	nestMem := nesttest.New()
+	nestMem.Connect(nesttest.Peer{
+		Windows: []ui.Window{{ID: "w1", Title: "Desk", App: "app", Focused: true}},
+		ScreenActFunc: func(_ context.Context, req ui.ActRequest) (ui.ActResult, error) {
+			if len(req.Steps) > 0 && req.Steps[0].Key == "BOOM" {
+				return ui.ActResult{}, errors.New("backend crashed")
+			}
+			return ui.ActResult{Completed: 1, Snapshot: ui.Snapshot{ID: "s1", Title: "Desk"}}, nil
+		},
+	})
+	wrapTool := func(tl tools.Tool) tools.Tool {
+		orig := tl.Call
+		tl.Call = func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			active := true
+			wrappedCtx := context.WithValue(ctx, wrapCtxKey{}, &active)
+			res, err := orig(wrappedCtx, raw)
+			active = false
+			return res, err
+		}
+		return tl
+	}
+	onStep := func(ctx context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool) {
+		activePtr, hasKey := ctx.Value(wrapCtxKey{}).(*bool)
+		mu.Lock()
+		records = append(records, stepRecord{action: action, args: argsSummary, result: resultSummary, dur: dur, ok: ok})
+		inWrap = append(inWrap, hasKey && activePtr != nil && *activePtr)
+		mu.Unlock()
+	}
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestScreen: nestMem,
+		WrapTool:   wrapTool,
+		OnStep:     onStep,
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			if _, callErr := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"w1","steps":[{"kind":"press","key":"Return"}]}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			// screen_act translates RPC error into IsError Result; also trigger hard error via wrapped tool below.
+			if res, callErr := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"window_id":"w1","steps":[{"kind":"press","key":"BOOM"}]}`)); callErr != nil || !res.IsError {
+				return engine.Reply{}, fmt.Errorf("expected tool IsError result, got (%+v, %w)", res, callErr)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = callOK(t, taskTool, `{"goal":"Verify in-span OnStep","domain":"screen","vision":false}`)
+
+	mu.Lock()
+	gotRecords := slices.Clone(records)
+	gotInWrap := slices.Clone(inWrap)
+	mu.Unlock()
+
+	if len(gotRecords) != 2 || !slices.Equal(gotInWrap, []bool{true, true}) {
+		t.Fatalf("records=%+v inWrap=%v, want 2 records both emitted while outer WrapTool is still active", gotRecords, gotInWrap)
+	}
+	if !gotRecords[0].ok || gotRecords[1].ok {
+		t.Fatalf("records ok flags = (%v, %v), want (true, false)", gotRecords[0].ok, gotRecords[1].ok)
+	}
+}
+
+func isPostLaunchWindowReq(reqID string) bool {
+	return strings.HasPrefix(reqID, "host_exec_poll:") || strings.HasPrefix(reqID, "host_exec_focus:")
+}
+
+func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T) {
+	t.Parallel()
+
+	t.Run("electron_cold_launch_waits_past_2_elements_until_3_elements_at_900ms", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			var (
+				mu           sync.Mutex
+				snapAttempts int
+			)
+			mem := nesttest.New()
+			mem.Connect(nesttest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					if !isPostLaunchWindowReq(req.RequestID) {
+						return []ui.Window{{ID: "0x1", App: "shell", Title: "Desktop"}}, nil
+					}
+					return []ui.Window{
+						{ID: "0x1", App: "shell", Title: "Desktop"},
+						{ID: "0x4e00004", App: "obsidian", Title: "Obsidian", Focused: true},
+					}, nil
+				},
+				ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+					if req.WindowID != "0x4e00004" {
+						return ui.Snapshot{ID: "root"}, nil
+					}
+					mu.Lock()
+					snapAttempts++
+					n := snapAttempts
+					mu.Unlock()
+					switch n {
+					case 1:
+						return ui.Snapshot{ID: "empty-x11", Title: "Obsidian"}, nil
+					case 2:
+						return ui.Snapshot{
+							ID:       "frame-only",
+							Title:    "Obsidian",
+							Elements: []ui.Element{{Ref: "@e1", Role: "frame", Name: "Obsidian"}},
+						}, nil
+					case 3:
+						return ui.Snapshot{
+							ID:    "splash-2",
+							Title: "Loading vault...",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: "frame", Name: "Obsidian"},
+								{Ref: "@e2", Role: "label", Name: "Loading"},
+							},
+						}, nil
+					default:
+						return ui.Snapshot{
+							ID:    "vault-ready",
+							Title: "Vault - Obsidian",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: "button", Name: "New note"},
+								{Ref: "@e2", Role: "button", Name: "Search"},
+								{Ref: "@e3", Role: "treeitem", Name: "Daily Notes"},
+							},
+						}, nil
+					}
+				},
+			})
+
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NestScreen: mem,
+				NestExec:   mem,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"obsidian","background":true,"keep_open":true}`))
+					if callErr != nil || res.IsError {
+						return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", res, callErr)
+					}
+					if !strings.Contains(res.Content, "vault-ready") || !strings.Contains(res.Content, "Daily Notes") {
+						return engine.Reply{}, fmt.Errorf("expected mounted vault tree in host_exec output, got %q", res.Content)
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Obsidian ready")}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = callOK(t, tl, `{"goal":"Launch Obsidian","domain":"screen","keep_opened_apps":true,"vision":false}`)
+			elapsed := time.Since(start)
+			mu.Lock()
+			gotAttempts := snapAttempts
+			mu.Unlock()
+			if gotAttempts != 4 || elapsed != 900*time.Millisecond {
+				t.Fatalf("attempts=%d elapsed=%v, want 4 attempts and exact 900ms (3 * 300ms)", gotAttempts, elapsed)
+			}
+		})
+	})
+
+	t.Run("exhausts_7_attempts_at_1800ms_and_keeps_richest_equal_snapshot", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			var (
+				mu           sync.Mutex
+				snapAttempts int
+			)
+			mem := nesttest.New()
+			mem.Connect(nesttest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					if !isPostLaunchWindowReq(req.RequestID) {
+						return nil, nil
+					}
+					return []ui.Window{{ID: "0x77", App: "minimal", Title: "Minimal", Focused: true}}, nil
+				},
+				ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+					if req.WindowID != "0x77" {
+						return ui.Snapshot{}, nil
+					}
+					mu.Lock()
+					snapAttempts++
+					n := snapAttempts
+					mu.Unlock()
+					switch n {
+					case 1:
+						return ui.Snapshot{
+							ID:    "two-v1",
+							Title: "Minimal",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: "button", Name: "OK"},
+								{Ref: "@e2", Role: "button", Name: "Cancel"},
+							},
+						}, nil
+					case 2:
+						// Equal element count (2 >= 2) updates bestSnap to fresh snapshot ID "two-v2".
+						return ui.Snapshot{
+							ID:    "two-v2",
+							Title: "Minimal",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: "button", Name: "OK"},
+								{Ref: "@e2", Role: "button", Name: "Cancel"},
+							},
+						}, nil
+					default:
+						// Smaller element count (0 < 2) must NOT overwrite bestSnap "two-v2".
+						return ui.Snapshot{ID: "transient-empty", Title: "Minimal"}, nil
+					}
+				},
+			})
+
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NestScreen: mem,
+				NestExec:   mem,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"minimal","background":true,"keep_open":true}`))
+					if callErr != nil || res.IsError {
+						return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", res, callErr)
+					}
+					if !strings.Contains(res.Content, "two-v2") {
+						return engine.Reply{}, fmt.Errorf("expected preserved two-v2 snapshot, got %q", res.Content)
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = callOK(t, tl, `{"goal":"Launch minimal app","domain":"screen","keep_opened_apps":true,"vision":false}`)
+			elapsed := time.Since(start)
+			mu.Lock()
+			gotAttempts := snapAttempts
+			mu.Unlock()
+			if gotAttempts != 7 || elapsed != 1800*time.Millisecond {
+				t.Fatalf("attempts=%d elapsed=%v, want 7 attempts and exact 1800ms (6 * 300ms)", gotAttempts, elapsed)
+			}
+		})
+	})
+
+	t.Run("transient_error_after_initial_snapshot_preserves_best_and_initial_error_stops_immediately", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var (
+				mu           sync.Mutex
+				mode         int
+				snapAttempts int
+			)
+			mem := nesttest.New()
+			mem.Connect(nesttest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					mu.Lock()
+					m := mode
+					mu.Unlock()
+					if !isPostLaunchWindowReq(req.RequestID) {
+						return nil, nil
+					}
+					return []ui.Window{{ID: fmt.Sprintf("0x8%d", m), App: "app", Title: "App", Focused: true}}, nil
+				},
+				ScreenSnapshotFunc: func(context.Context, ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+					mu.Lock()
+					snapAttempts++
+					n := snapAttempts
+					m := mode
+					mu.Unlock()
+					if m == 0 {
+						return ui.Snapshot{}, errors.New("at-spi bus offline")
+					}
+					if n == 1 {
+						return ui.Snapshot{
+							ID:       "partial-1",
+							Title:    "App",
+							Elements: []ui.Element{{Ref: "@e1", Role: "frame", Name: "App"}},
+						}, nil
+					}
+					return ui.Snapshot{}, errors.New("transient focus loss")
+				},
+			})
+
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NestScreen: mem,
+				NestExec:   mem,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"app","background":true,"keep_open":true}`))
+					if callErr != nil || res.IsError {
+						return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", res, callErr)
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, res.Content)}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t0 := time.Now()
+			res0 := callOK(t, tl, `{"goal":"Initial error","domain":"screen","keep_opened_apps":true,"vision":false}`)
+			if time.Since(t0) != 0 || strings.Contains(res0.Content, "snapshot_id:") {
+				t.Fatalf("mode 0 elapsed=%v content=%q, want 0ms without snapshot", time.Since(t0), res0.Content)
+			}
+
+			mu.Lock()
+			mode = 1
+			snapAttempts = 0
+			mu.Unlock()
+
+			t1 := time.Now()
+			res1 := callOK(t, tl, `{"goal":"Transient error","domain":"screen","keep_opened_apps":true,"vision":false}`)
+			if time.Since(t1) != 300*time.Millisecond || !strings.Contains(res1.Content, "partial-1") {
+				t.Fatalf("mode 1 elapsed=%v content=%q, want 300ms preserving partial-1", time.Since(t1), res1.Content)
+			}
+		})
+	})
+
+	t.Run("context_cancellation_aborts_readiness_poll_immediately", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+
+			mem := nesttest.New()
+			mem.Connect(nesttest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					if !isPostLaunchWindowReq(req.RequestID) {
+						return nil, nil
+					}
+					return []ui.Window{{ID: "0xca", App: "app", Title: "App", Focused: true}}, nil
+				},
+				ScreenSnapshotFunc: func(context.Context, ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+					return ui.Snapshot{ID: "partial-cancel", Title: "App"}, nil
+				},
+			})
+
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NestScreen: mem,
+				NestExec:   mem,
+				CheapEngine: enginetest.New(func(stepCtx context.Context, req engine.Request) (engine.Reply, error) {
+					if _, callErr := req.Tools.Call(stepCtx, "host_exec", json.RawMessage(`{"command":"app","background":true,"keep_open":true}`)); callErr != nil {
+						return engine.Reply{}, callErr
+					}
+					return engine.Reply{}, stepCtx.Err()
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, runErr := tl.Call(ctx, json.RawMessage(`{"goal":"Cancel mid-poll","domain":"screen","vision":false}`))
+			if !errors.Is(runErr, context.DeadlineExceeded) || time.Since(start) != 50*time.Millisecond {
+				t.Fatalf("runErr=%v elapsed=%v, want context.DeadlineExceeded at exact 50ms", runErr, time.Since(start))
+			}
+		})
 	})
 }

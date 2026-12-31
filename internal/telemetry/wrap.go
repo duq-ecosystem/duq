@@ -47,6 +47,9 @@ func (e *tracedEngine) Step(ctx context.Context, req engine.Request) (engine.Rep
 	if isObservationSuppressed(ctx) || isObservationRequest(req) {
 		ctx = withObservationSuppressed(ctx)
 	}
+	if isTokenWatchdogSuppressed(ctx, req) {
+		ctx = withTurnKind(ctx, "notice")
+	}
 	task := cmp.Or(taskFromContext(ctx), TaskTurn)
 	turn := turnFromContext(ctx)
 	attrs := appendTurnAttr(ctx, []attribute.KeyValue{
@@ -99,7 +102,7 @@ func (e *tracedEngine) recordEngineOutcome(spanCtx, callerCtx context.Context, s
 		spanAttrs = []attribute.KeyValue{attribute.String("duq.usage.state", u.UsageState)}
 	}
 	span.SetAttributes(spanAttrs...)
-	if u.Reported() {
+	if u.Reported() && turnKindFromContext(spanCtx) != "notice" {
 		if alert, fn, fired := e.collector.observeStepTokens(spanCtx, e.engineName, e.level, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens); fired {
 			span.SetAttributes(attribute.Int64("duq.token_alert.multiplier", alert.Multiplier))
 			if fn != nil {
@@ -248,6 +251,9 @@ func (c *Collector) wrapToolCall(name, group string, isDiscoveryWrapper bool, fn
 		}
 		spanCtx, span := c.tracer.Start(ctx, "duq.tool.call", trace.WithAttributes(attrs...))
 		defer span.End()
+		if !isDiscoveryWrapper {
+			spanCtx = withActiveToolSpan(spanCtx, name, span)
+		}
 
 		start := c.now()
 		res, err := fn(spanCtx, args)

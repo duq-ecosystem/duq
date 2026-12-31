@@ -36,10 +36,13 @@ import (
 	"github.com/duq-ecosystem/duq/internal/journal/journaltest"
 	"github.com/duq-ecosystem/duq/internal/models"
 	nestlink "github.com/duq-ecosystem/duq/internal/nest/link"
+	"github.com/duq-ecosystem/duq/internal/nest/nesttest"
 	"github.com/duq-ecosystem/duq/internal/nodes/link"
 	"github.com/duq-ecosystem/duq/internal/secrets/secretstest"
 	"github.com/duq-ecosystem/duq/internal/telemetry"
 	"github.com/duq-ecosystem/duq/internal/tools"
+	"github.com/duq-ecosystem/duq/internal/ui"
+	uitools "github.com/duq-ecosystem/duq/internal/ui/tools"
 )
 
 type spySpanExporter struct {
@@ -475,7 +478,22 @@ func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
 		t.Fatalf("nil collector buildUIConfig = %+v", nilCfg)
 	}
 
-	rawCheap := enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+	nestMem := nesttest.New()
+	nestMem.Connect(nesttest.Peer{
+		Tabs:            []ui.Tab{{ID: "t1", URL: "https://example.com", Title: "Home", Active: true}},
+		BrowserSnapshot: ui.Snapshot{ID: "bs1", Title: "Home", URL: "https://example.com"},
+		BrowserActResult: ui.ActResult{
+			Completed: 1,
+			Snapshot:  ui.Snapshot{ID: "bs2", Title: "Home", URL: "https://example.com"},
+		},
+	})
+	rawCheap := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		if strings.Contains(req.System, "UI-Executor") && req.Tools != nil {
+			if _, callErr := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e1"}]}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "clicked")}, nil
+		}
 		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Привет!")}, nil
 	})
 	wrappedCheap := col.WrapEngine("native", "flash", "cheap", rawCheap)
@@ -483,19 +501,15 @@ func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
 	if uiCfg.WrapTool == nil || uiCfg.TagStep == nil || uiCfg.OnStep == nil || uiCfg.Log != log {
 		t.Fatalf("buildUIConfig missing telemetry hooks: %+v", uiCfg)
 	}
-	wrappedUITool := uiCfg.WrapTool(tools.Tool{
-		Name:        "browser_act",
-		InputSchema: json.RawMessage(`{"type":"object"}`),
-		Call:        func(context.Context, json.RawMessage) (tools.Result, error) { return tools.Result{Content: "ok"}, nil },
-	})
+	uiCfg.NestBrowser = nestMem
+	taskTool, err := uitools.UITaskTool(uiCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	uiTurnCtx, uiFinish := col.StartTurn(t.Context(), 11, "message", "telegram")
-	if _, err := wrappedUITool.Call(uiTurnCtx, json.RawMessage(`{}`)); err != nil {
-		t.Fatal(err)
+	if res, callErr := taskTool.Call(uiTurnCtx, json.RawMessage(`{"goal":"Click @e1","domain":"browser","vision":false}`)); callErr != nil || res.IsError {
+		t.Fatalf("taskTool.Call = (%+v, %v)", res, callErr)
 	}
-	if _, err := wrappedCheap.Step(uiCfg.TagStep(uiTurnCtx), engine.Request{}); err != nil {
-		t.Fatal(err)
-	}
-	uiCfg.OnStep(uiTurnCtx, "browser_act", "click", "ok", 75*time.Millisecond, true)
 	uiFinish(nil)
 
 	j := journaltest.New()
@@ -585,13 +599,20 @@ func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sawUIWrap, sawUIStep, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT bool
+	var browserActCount int
+	var sawUIUnified, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT bool
 	for _, sp := range snap.Spans {
+		if sp.Name == "duq.ui.step" {
+			t.Fatalf("unexpected duplicate duq.ui.step span in core wiring: %+v", sp)
+		}
 		switch {
 		case sp.Name == "duq.tool.call" && sp.Attributes["gen_ai.tool.name"] == "browser_act":
-			sawUIWrap = true
-		case sp.Name == "duq.ui.step" && sp.DurationMs == 75 && sp.Status == "ok":
-			sawUIStep = true
+			browserActCount++
+			if sp.Attributes["duq.tool.group"] == "browser" &&
+				strings.Contains(sp.Attributes["duq.ui.args"], "click @e1") &&
+				strings.Contains(sp.Attributes["duq.ui.result"], "completed=1") {
+				sawUIUnified = true
+			}
 		case sp.Name == "duq.engine.step" && sp.Attributes["duq.task"] == telemetry.TaskUITask:
 			sawUITaskEngine = true
 		case sp.Name == "duq.engine.step" && sp.Attributes["duq.task"] == telemetry.TaskTalk && sp.TraceID == wantTraceID:
@@ -602,8 +623,8 @@ func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
 			sawSTT = true
 		}
 	}
-	if !sawUIWrap || !sawUIStep || !sawUITaskEngine || !sawTalkEngine || !sawVoiceTurn || !sawSTT {
-		t.Fatalf("wiring flags: uiWrap=%v uiStep=%v uiTask=%v talk=%v voiceTurn=%v stt=%v spans=%+v",
-			sawUIWrap, sawUIStep, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT, snap.Spans)
+	if browserActCount != 1 || !sawUIUnified || !sawUITaskEngine || !sawTalkEngine || !sawVoiceTurn || !sawSTT {
+		t.Fatalf("wiring flags: browserActCount=%d uiUnified=%v uiTask=%v talk=%v voiceTurn=%v stt=%v spans=%+v",
+			browserActCount, sawUIUnified, sawUITaskEngine, sawTalkEngine, sawVoiceTurn, sawSTT, snap.Spans)
 	}
 }
