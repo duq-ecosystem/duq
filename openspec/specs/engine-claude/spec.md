@@ -552,3 +552,12 @@ When `adapter.Config.Slot` is non-empty, `internal/engine/claude` SHALL store th
 - **GIVEN** `claude` adapter with `Slot="cheap"` and offered tools
 - **WHEN** `Step` runs
 - **THEN** it writes `<Dir>/claude/mcp-cheap.json` and passes `--mcp-config <Dir>/claude/mcp-cheap.json`
+
+### Requirement: Shared protocol module for Claude and Antigravity adapters
+
+`internal/engine/claude` and `internal/engine/antigravity` SHALL delegate shared wire protocol encoding, ACP error/version/MCP/usage helpers, and stream-json user block serialization to `github.com/duq-ecosystem/engine/claude` and `github.com/duq-ecosystem/engine/antigravity`.
+
+#### Scenario: Pipeline: Claude and Antigravity adapter tests pass using shared engine module
+
+- **WHEN** `go test ./internal/engine/claude/... ./internal/engine/antigravity/...` runs
+- **THEN** all replay and contract tests pass with depguard rules permitting `github.com/duq-ecosystem/engine`
