@@ -1769,7 +1769,7 @@ func isPostLaunchWindowReq(reqID string) bool {
 func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T) {
 	t.Parallel()
 
-	t.Run("electron_cold_launch_waits_past_2_elements_until_3_elements_at_900ms", func(t *testing.T) {
+	t.Run("electron_cold_launch_waits_past_container_only_iframes_until_interactive_controls", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
@@ -1798,30 +1798,62 @@ func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T)
 					mu.Unlock()
 					switch n {
 					case 1:
-						return ui.Snapshot{ID: "empty-x11", Title: "Obsidian"}, nil
-					case 2:
 						return ui.Snapshot{
 							ID:       "frame-only",
 							Title:    "Obsidian",
 							Elements: []ui.Element{{Ref: "@e1", Role: "frame", Name: "Obsidian"}},
 						}, nil
-					case 3:
+					case 2:
 						return ui.Snapshot{
-							ID:    "splash-2",
-							Title: "Loading vault...",
+							ID:    "doc-shell-2",
+							Title: "Obsidian",
 							Elements: []ui.Element{
 								{Ref: "@e1", Role: "frame", Name: "Obsidian"},
-								{Ref: "@e2", Role: "label", Name: "Loading"},
+								{Ref: "@e2", Role: "document web", Name: "Obsidian"},
+							},
+						}, nil
+					case 3:
+						// Exact live Obsidian poll[3]: 4 elements (>= 3), ALL bare iframe/document containers!
+						return ui.Snapshot{
+							ID:    "empty-iframes-4",
+							Title: "Obsidian",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: "frame", Name: "Obsidian"},
+								{Ref: "@e2", Role: "document web", Name: "Obsidian"},
+								{Ref: "@e3", Role: "internal frame", Name: ""},
+								{Ref: "@e4", Role: "document web", Name: ""},
+							},
+						}, nil
+					case 4:
+						// All 12 structural AT-SPI2/Web container roles (mixed case + whitespace) + blank role/name node.
+						return ui.Snapshot{
+							ID:    "all-containers-13",
+							Title: "Obsidian",
+							Elements: []ui.Element{
+								{Ref: "@e1", Role: " Frame ", Name: "Obsidian"},
+								{Ref: "@e2", Role: "WINDOW", Name: "Obsidian"},
+								{Ref: "@e3", Role: "Application", Name: "Obsidian"},
+								{Ref: "@e4", Role: "  Document Web ", Name: "Obsidian"},
+								{Ref: "@e5", Role: "DOCUMENT", Name: ""},
+								{Ref: "@e6", Role: "Internal Frame", Name: ""},
+								{Ref: "@e7", Role: "Panel", Name: "root"},
+								{Ref: "@e8", Role: "Filler", Name: ""},
+								{Ref: "@e9", Role: "Scroll Pane", Name: ""},
+								{Ref: "@e10", Role: "Viewport", Name: ""},
+								{Ref: "@e11", Role: "Root Pane", Name: ""},
+								{Ref: "@e12", Role: "Layered Pane", Name: ""},
+								{Ref: "@e13", Role: "   ", Name: "   "},
 							},
 						}, nil
 					default:
+						// Real interactive controls appear (fewer elements than the 13-container splash, verifying ready wins immediately).
 						return ui.Snapshot{
 							ID:    "vault-ready",
 							Title: "Vault - Obsidian",
 							Elements: []ui.Element{
-								{Ref: "@e1", Role: "button", Name: "New note"},
-								{Ref: "@e2", Role: "button", Name: "Search"},
-								{Ref: "@e3", Role: "treeitem", Name: "Daily Notes"},
+								{Ref: "@e1", Role: "frame", Name: "Obsidian"},
+								{Ref: "@e2", Role: "push button", Name: "New note"},
+								{Ref: "@e3", Role: "tree item", Name: "Daily Notes"},
 							},
 						}, nil
 					}
@@ -1850,13 +1882,63 @@ func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T)
 			mu.Lock()
 			gotAttempts := snapAttempts
 			mu.Unlock()
-			if gotAttempts != 4 || elapsed != 900*time.Millisecond {
-				t.Fatalf("attempts=%d elapsed=%v, want 4 attempts and exact 900ms (3 * 300ms)", gotAttempts, elapsed)
+			if gotAttempts != 5 || elapsed != 1200*time.Millisecond {
+				t.Fatalf("attempts=%d elapsed=%v, want 5 attempts and exact 1200ms (4 * 300ms)", gotAttempts, elapsed)
 			}
 		})
 	})
 
-	t.Run("exhausts_7_attempts_at_1800ms_and_keeps_richest_equal_snapshot", func(t *testing.T) {
+	t.Run("synthetic_named_elements_without_role_return_immediately_at_0ms", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			var snapAttempts atomic.Int32
+			mem := nesttest.New()
+			mem.Connect(nesttest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					if !isPostLaunchWindowReq(req.RequestID) {
+						return nil, nil
+					}
+					return []ui.Window{{ID: "0x55", App: "custom", Title: "Custom", Focused: true}}, nil
+				},
+				ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+					if req.WindowID != "0x55" {
+						return ui.Snapshot{}, nil
+					}
+					snapAttempts.Add(1)
+					return ui.Snapshot{
+						ID:    "named-roleless-ready",
+						Title: "Custom",
+						Elements: []ui.Element{
+							{Ref: "@e1", Role: "frame", Name: "Custom"},
+							{Ref: "@e2", Role: "  ", Name: "   "},
+							{Ref: "@e3", Role: "  ", Name: "Open Vault"},
+						},
+					}, nil
+				},
+			})
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NestScreen: mem,
+				NestExec:   mem,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"custom","background":true,"keep_open":true}`))
+					if callErr != nil || res.IsError || !strings.Contains(res.Content, "named-roleless-ready") {
+						return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", res, callErr)
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok")}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = callOK(t, tl, `{"goal":"Launch custom","domain":"screen","keep_opened_apps":true,"vision":false}`)
+			if snapAttempts.Load() != 1 || time.Since(start) != 0 {
+				t.Fatalf("attempts=%d elapsed=%v, want 1 attempt at exact 0ms", snapAttempts.Load(), time.Since(start))
+			}
+		})
+	})
+
+	t.Run("exhausts_10_attempts_at_2700ms_and_keeps_richest_equal_snapshot", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
@@ -1929,8 +2011,8 @@ func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T)
 			mu.Lock()
 			gotAttempts := snapAttempts
 			mu.Unlock()
-			if gotAttempts != 7 || elapsed != 1800*time.Millisecond {
-				t.Fatalf("attempts=%d elapsed=%v, want 7 attempts and exact 1800ms (6 * 300ms)", gotAttempts, elapsed)
+			if gotAttempts != 10 || elapsed != 2700*time.Millisecond {
+				t.Fatalf("attempts=%d elapsed=%v, want 10 attempts and exact 2700ms (9 * 300ms)", gotAttempts, elapsed)
 			}
 		})
 	})
