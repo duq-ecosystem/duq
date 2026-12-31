@@ -15,6 +15,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/node/host"
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/version"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
 
 func main() {
@@ -22,7 +23,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	open := defaultOutside()
 	open.executable = os.Executable
-	code := run(ctx, program{revision: version.Revision, env: os.LookupEnv, out: os.Stdout, err: os.Stderr, open: open}, os.Args[1:])
+	code := run(ctx, program{
+		revision: version.Revision,
+		env:      os.LookupEnv,
+		in:       os.Stdin,
+		out:      os.Stdout,
+		err:      os.Stderr,
+		open:     open,
+	}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
@@ -32,6 +40,7 @@ func main() {
 type program struct {
 	revision string
 	env      func(key string) (string, bool)
+	in       io.Reader
 	out, err io.Writer
 	open     outside
 }
@@ -68,6 +77,8 @@ func (p program) run(ctx context.Context, args []string) error {
 		return p.runUpgrade(ctx, executable, args[1:])
 	case programs.Uninstall:
 		return p.runUninstall(ctx, args[1:])
+	case local.BrowserBridgeCommand:
+		return p.runBrowserBridge(ctx)
 	default:
 		return fmt.Errorf("unknown command: %s", args[0])
 	}

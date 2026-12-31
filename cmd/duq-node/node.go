@@ -113,6 +113,7 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 	host.CleanOldExecutable(self)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	log := slog.New(traceSlogHandler{next: slog.NewJSONHandler(p.out, nil)})
+	setupNodeBrowserBridge(self, env, p.open, log)
 	voiceCfg, closeVoice, err := openNodeVoice(ctx, runtime.GOOS, runtime.GOARCH, cfg, env, p.open, log)
 	if err != nil {
 		return err
@@ -211,6 +212,15 @@ func parseOptionalHeadless(raw string) (val, ok bool, err error) {
 	return parsed, true, nil
 }
 
+func setupNodeBrowserBridge(self string, env func(string) (string, bool), open outside, log *slog.Logger) {
+	if open.installBrowserBridge == nil {
+		return
+	}
+	if err := open.installBrowserBridge(self, env); err != nil && log != nil {
+		log.Warn("browser extension setup skipped", "error", err)
+	}
+}
+
 func openNodeUI(
 	self string,
 	cfg config,
@@ -227,6 +237,7 @@ func openNodeUI(
 			ProfileDir:  cfg.BrowserProfile,
 			CDPEndpoint: cfg.BrowserCDP,
 			Headless:    headless,
+			Executable:  self,
 			Env:         env,
 			Hud:         hudSrv,
 		})
