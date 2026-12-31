@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
 	"github.com/duq-ecosystem/duq/internal/telemetry"
@@ -295,6 +299,8 @@ func TestBatchExporterShutdownWithExpiredContextCountsRemainingAsDropped(t *test
 	}
 }
 
+// Pipeline: Missing provider usage is marked unavailable and persisted per task
+// Pipeline: Non-zero bash and node_exec exit codes surface as error spans and tool errors
 func TestWrapEngineUsageRecordingTaskTurnTraceparentAndDiscoveryTool(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 31, 5, 0, 0, 0, time.UTC)
@@ -473,5 +479,259 @@ func TestWrapEngineUsageRecordingTaskTurnTraceparentAndDiscoveryTool(t *testing.
 	}
 	if !sawTurn || !sawBashExit2 || !sawReadFileNoExit || !sawDiscoveryErr || !sawCleanUnavailSpan {
 		t.Fatalf("missing expected spans: turn=%v bash=%v read_file=%v discovery=%v unavail=%v", sawTurn, sawBashExit2, sawReadFileNoExit, sawDiscoveryErr, sawCleanUnavailSpan)
+	}
+}
+
+type livePersistStore struct {
+	mu    sync.Mutex
+	spans []telemetry.SpanRecord
+	usage []telemetry.UsageRecord
+}
+
+func (s *livePersistStore) WriteSpans(_ context.Context, spans []telemetry.SpanRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.spans = append(s.spans, spans...)
+	return nil
+}
+
+func (s *livePersistStore) WriteUsage(_ context.Context, rows []telemetry.UsageRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usage = append(s.usage, rows...)
+	return nil
+}
+
+func (s *livePersistStore) PurgeBefore(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+
+func (s *livePersistStore) Spans(_ context.Context, q telemetry.SpanQuery) ([]telemetry.SpanItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []telemetry.SpanItem
+	for i := len(s.spans) - 1; i >= 0; i-- {
+		sp := s.spans[i]
+		if sp.StartedAt.Before(q.Since) || (q.ErrorsOnly && sp.Status != "error") {
+			continue
+		}
+		out = append(out, toSpanItem(sp))
+		if q.Limit > 0 && len(out) >= q.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *livePersistStore) ToolStats(context.Context, time.Time) ([]telemetry.ToolStats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var calls, errs int64
+	for _, sp := range s.spans {
+		if sp.Name == "duq.tool.call" {
+			calls++
+			if sp.Status == "error" {
+				errs++
+			}
+		}
+	}
+	if calls == 0 {
+		return nil, nil
+	}
+	return []telemetry.ToolStats{{Name: "ui_task", Calls: calls, Errors: errs}}, nil
+}
+
+func (s *livePersistStore) UsageSummary(context.Context, time.Time) (telemetry.UsageAggregate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var agg telemetry.UsageAggregate
+	for _, u := range s.usage {
+		agg.Tokens.InputTokens += u.InputTokens
+		agg.Tokens.OutputTokens += u.OutputTokens
+	}
+	return agg, nil
+}
+
+func (s *livePersistStore) Trace(_ context.Context, traceID string, turn int64) ([]telemetry.SpanItem, []telemetry.UsageItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var spans []telemetry.SpanItem
+	for _, sp := range s.spans {
+		if (traceID != "" && sp.TraceID == traceID) || (turn > 0 && sp.Turn == turn) {
+			spans = append(spans, toSpanItem(sp))
+		}
+	}
+	var usage []telemetry.UsageItem
+	for _, u := range s.usage {
+		if (traceID != "" && u.TraceID == traceID) || (turn > 0 && u.Turn == turn) {
+			usage = append(usage, telemetry.UsageItem{
+				At:           u.At.UTC().Format(time.RFC3339),
+				TraceID:      u.TraceID,
+				SpanID:       u.SpanID,
+				Turn:         u.Turn,
+				Task:         u.Task,
+				Engine:       u.Engine,
+				Level:        u.Level,
+				InputTokens:  u.InputTokens,
+				OutputTokens: u.OutputTokens,
+				Status:       u.Status,
+			})
+		}
+	}
+	return spans, usage, nil
+}
+
+func toSpanItem(sp telemetry.SpanRecord) telemetry.SpanItem {
+	return telemetry.SpanItem{
+		TraceID:      sp.TraceID,
+		SpanID:       sp.SpanID,
+		ParentSpanID: sp.ParentSpanID,
+		Name:         sp.Name,
+		Kind:         sp.Kind,
+		Turn:         sp.Turn,
+		StartedAt:    sp.StartedAt.UTC().Format(time.RFC3339),
+		DurationMs:   sp.DurationMs,
+		Status:       sp.Status,
+		Error:        sp.Error,
+		Attributes:   sp.Attributes,
+		Events:       sp.Events,
+	}
+}
+
+func TestImmediateConsistencyFlushBeforeReadAndDroppedMetric(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 31, 9, 0, 0, 0, time.UTC)
+	store := &livePersistStore{}
+	col, err := telemetry.New(telemetry.Config{
+		ServiceName:   "duqcore",
+		Writer:        store,
+		Reader:        store,
+		Now:           func() time.Time { return now },
+		BatchSize:     64,
+		FlushInterval: time.Hour, // periodic background timer never fires; reads must flush synchronously.
+	})
+	if err != nil {
+		t.Fatalf("telemetry.New: %v", err)
+	}
+	defer func() {
+		if shutErr := col.Shutdown(t.Context()); shutErr != nil {
+			t.Errorf("Shutdown: %v", shutErr)
+		}
+	}()
+
+	// 1. Trace immediately after engine step + tool call without waiting for defaultFlushInterval.
+	turnCtx, finishTurn := col.StartTurn(t.Context(), 101, "message", "telegram")
+	uiTool := col.WrapTool(tools.Tool{
+		Name: "ui_task",
+		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "status=completed"}, nil
+		},
+	})
+	if _, err := uiTool.Call(turnCtx, json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("uiTool.Call: %v", err)
+	}
+	eng := col.WrapEngine("native", "gemini-3", "cheap", fakeEngine(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{
+			Message: dialog.TextMessage(dialog.Assistant, "done"),
+			Usage:   dialog.Usage{InputTokens: 321, OutputTokens: 45},
+		}, nil
+	}))
+	if _, err := eng.Step(telemetry.WithTask(turnCtx, telemetry.TaskUITask), engine.Request{}); err != nil {
+		t.Fatalf("eng.Step: %v", err)
+	}
+	finishTurn(nil)
+
+	tr, err := col.Trace(t.Context(), "", 101, 20)
+	if err != nil {
+		t.Fatalf("Trace(101): %v", err)
+	}
+	if !tr.Found || len(tr.Spans) != 3 || len(tr.Usage) != 1 || tr.Usage[0].InputTokens != 321 || tr.Usage[0].OutputTokens != 45 {
+		t.Fatalf("immediate Trace(101) = %+v, expected 3 spans and 1 usage row immediately", tr)
+	}
+
+	// 2. Snapshot immediately sees newly completed engine usage without calling Trace first.
+	turn2Ctx, finishTurn2 := col.StartTurn(t.Context(), 102, "message", "telegram")
+	if _, err := eng.Step(turn2Ctx, engine.Request{}); err != nil {
+		t.Fatalf("eng.Step(102): %v", err)
+	}
+	finishTurn2(nil)
+	snap, err := col.Snapshot(t.Context(), telemetry.Query{Window: "1h"})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if snap.Tokens.InputTokens != 642 || snap.Tokens.OutputTokens != 90 || len(snap.Spans) < 5 {
+		t.Fatalf("immediate Snapshot = tokens:%+v spans:%d, want 642/90 and >=5 spans", snap.Tokens, len(snap.Spans))
+	}
+
+	// 3. Failures immediately sees a newly recorded error span without waiting for timer flush.
+	failTool := col.WrapTool(tools.Tool{
+		Name: "ui_task",
+		Call: func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Content: "failed", IsError: true}, nil
+		},
+	})
+	if _, err := failTool.Call(t.Context(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("failTool.Call: %v", err)
+	}
+	fails, err := col.Failures(t.Context(), telemetry.FailuresQuery{Window: "1h"})
+	if err != nil {
+		t.Fatalf("Failures: %v", err)
+	}
+	if len(fails.ErrorSpans) != 1 || fails.ErrorSpans[0].Status != "error" {
+		t.Fatalf("immediate Failures = %+v, want 1 error span", fails)
+	}
+
+	// 4. ExternalMeterProvider records duq.telemetry.dropped counter on span and usage drops.
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	dropStore := &memStore{writeErr: errors.New("writer offline")}
+	dropCol, err := telemetry.New(telemetry.Config{
+		ServiceName:           "duqcore",
+		Writer:                dropStore,
+		ExternalMeterProvider: mp,
+		Now:                   func() time.Time { return now },
+		FlushInterval:         time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("telemetry.New(dropCol): %v", err)
+	}
+	dropEng := dropCol.WrapEngine("native", "gemini-3", "default", fakeEngine(func(context.Context, engine.Request) (engine.Reply, error) {
+		return engine.Reply{
+			Message: dialog.TextMessage(dialog.Assistant, "ok"),
+			Usage:   dialog.Usage{InputTokens: 10, OutputTokens: 5},
+		}, nil
+	}))
+	if _, err := dropEng.Step(t.Context(), engine.Request{}); err != nil {
+		t.Fatalf("dropEng.Step: %v", err)
+	}
+	if flushErr := dropCol.ForceFlush(t.Context()); !errors.Is(flushErr, dropStore.writeErr) {
+		t.Fatalf("dropCol.ForceFlush = %v, want %v", flushErr, dropStore.writeErr)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &rm); err != nil {
+		t.Fatalf("reader.Collect: %v", err)
+	}
+	droppedByKind := make(map[string]int64)
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "duq.telemetry.dropped" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				t.Fatalf("duq.telemetry.dropped data = %T, want Sum[int64]", m.Data)
+			}
+			for _, dp := range sum.DataPoints {
+				if val, has := dp.Attributes.Value(attribute.Key("duq.telemetry.kind")); has {
+					droppedByKind[val.AsString()] += dp.Value
+				}
+			}
+		}
+	}
+	if droppedByKind["spans"] < 1 || droppedByKind["usage"] < 1 {
+		t.Fatalf("duq.telemetry.dropped = %+v, want spans>=1 and usage>=1", droppedByKind)
+	}
+	if shutErr := dropCol.Shutdown(t.Context()); shutErr != nil {
+		t.Fatalf("dropCol.Shutdown: %v", shutErr)
 	}
 }

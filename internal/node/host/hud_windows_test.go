@@ -36,6 +36,16 @@ func TestWindowsHudHelpers(t *testing.T) {
 	if _, err := os.Stat(prof); err != nil {
 		t.Fatalf("profile dir stat = %v", err)
 	}
+	tmpUpper := t.TempDir()
+	profUpper := webview2ProfileDir(func(k string) (string, bool) {
+		if k == "LOCALAPPDATA" {
+			return tmpUpper, true
+		}
+		return "", false
+	})
+	if profUpper != filepath.Join(tmpUpper, "duq-node", "webview2") {
+		t.Fatalf("webview2ProfileDir(UPPER) = %q", profUpper)
+	}
 	if winBorderYellowBGR != 0x0015CCFA {
 		t.Fatalf("winBorderYellowBGR = %#08x, want 0x0015ccfa (--duq-yellow #FACC15 in BGR)", winBorderYellowBGR)
 	}

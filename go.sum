@@ -128,8 +128,8 @@ github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
 github.com/duq-ecosystem/bubbletea/v2 v2.4.2-0.20261217004728-c25cec3165d0 h1:I5jgnepfnJOE6YlvXHWWNIwAJmHuLp1K6cV8L1UDG/w=
 github.com/duq-ecosystem/bubbletea/v2 v2.4.2-0.20261217004728-c25cec3165d0/go.mod h1:GJzNiZR8969YDfjt6ZXUEgtQqyT1OSzNhazhTvPUPhA=
-github.com/duq-ecosystem/cua v0.4.3 h1:6qtScG25IVjDAJQcpuFTtVYDMw7gWqkdJjzvl+4SgUg=
-github.com/duq-ecosystem/cua v0.4.3/go.mod h1:bkexn5niByc5xvCUCvjCJanSh2IEel3L6Ydiu5+9ZYU=
+github.com/duq-ecosystem/cua v0.4.4 h1:KGeQ4u/c35IiQJ7nuQQjU6UPNmWlxxeBtWsft01+kaQ=
+github.com/duq-ecosystem/cua v0.4.4/go.mod h1:bkexn5niByc5xvCUCvjCJanSh2IEel3L6Ydiu5+9ZYU=
 github.com/duq-ecosystem/engine v0.1.0 h1:I9Dtdx/n1mpzvSwUN6G/lZYGxYqQLeDW/q4o0W1NevE=
 github.com/duq-ecosystem/engine v0.1.0/go.mod h1:kjLxOx+SPf2fDX42nR87ZmVfKp2KCL7ygDeDPfoAH6o=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
@@ -355,6 +355,8 @@ go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 h1:LxwW/9c
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0/go.mod h1:tOsftB4SslBwwErVEPaenU2RpThXWPIU8DoJHEC4dyw=
 go.opentelemetry.io/otel v1.47.0 h1:j7ALJ/zgkS7Z6aeJW09p8VC9804bC+PpeTfCD4XPnOM=
 go.opentelemetry.io/otel v1.47.0/go.mod h1:8wS9O2qfXrYrzp6hIF/HOYJJf/wIhFPhR2xLuP+iXQU=
+go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.47.0 h1:7kszRN4Ze5GeAkUnBjBSUIunVBMA+mZIG04auueqguM=
+go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.47.0/go.mod h1:CLzakYy8jOdkBfcveCWYkeKJxujcF4xPhh2Z7IfE98U=
 go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 h1:julhjPeUH/q/7hinbSdDdqt5h7Zw9YWmRlWRhI0jd54=
 go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0/go.mod h1:Ao2mz688LH/tFf0yMAenidq6k2YNSx6SIY2q6jDACck=
 go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0 h1:aXZXsZ012wOgVkqaiQv+Z/d8V0xKjmg70F6m4CE94lc=

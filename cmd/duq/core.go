@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -516,30 +517,61 @@ func (s *server) shutdown(work context.Context, err error) error {
 	return errors.Join(ended(work), shut, clientShut, telShut)
 }
 
-func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, db database, open outside) (*telemetry.Collector, error) {
+func openExternalTelemetry(ctx context.Context, endpoint string, open outside) (sdktrace.SpanExporter, *sdkmetric.MeterProvider, error) {
+	if endpoint == "" {
+		return nil, nil, nil
+	}
 	var extExporter sdktrace.SpanExporter
-	if cfg.otlpEndpoint != "" && open.spanExporter != nil {
+	if open.spanExporter != nil {
 		var err error
-		extExporter, err = open.spanExporter(ctx, cfg.otlpEndpoint)
+		extExporter, err = open.spanExporter(ctx, endpoint)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+	var extMeter *sdkmetric.MeterProvider
+	if open.meterProvider != nil {
+		var err error
+		extMeter, err = open.meterProvider(ctx, endpoint)
+		if err != nil {
+			if extExporter != nil {
+				err = errors.Join(err, extExporter.Shutdown(context.WithoutCancel(ctx)))
+			}
+			return nil, nil, err
+		}
+	}
+	return extExporter, extMeter, nil
+}
+
+func closeExternalTelemetry(ctx context.Context, err error, extExporter sdktrace.SpanExporter, extMeter *sdkmetric.MeterProvider) error {
+	cleanCtx := context.WithoutCancel(ctx)
+	if extExporter != nil {
+		err = errors.Join(err, extExporter.Shutdown(cleanCtx))
+	}
+	if extMeter != nil {
+		err = errors.Join(err, extMeter.Shutdown(cleanCtx))
+	}
+	return err
+}
+
+func initCoreTelemetry(ctx context.Context, engineName string, engines map[models.Level]engine.Engine, cfg *setup, db database, open outside) (*telemetry.Collector, error) {
+	extExporter, extMeter, err := openExternalTelemetry(ctx, cfg.otlpEndpoint, open)
+	if err != nil {
+		return nil, err
+	}
 	col, err := telemetry.New(telemetry.Config{ //nolint:contextcheck // Collector lifecycle outlives initCoreTelemetry and ends on Shutdown.
-		ServiceName:          "duqcore",
-		Records:              db.records,
-		Inspect:              inspectTurnRecord,
-		Writer:               db.telemetryWriter,
-		Reader:               db.telemetryReader,
-		RetentionDays:        cfg.telemetryRetentionDays,
-		ExternalSpanExporter: extExporter,
-		ResultLimit:          int(cfg.JournalResult),
+		ServiceName:           "duqcore",
+		Records:               db.records,
+		Inspect:               inspectTurnRecord,
+		Writer:                db.telemetryWriter,
+		Reader:                db.telemetryReader,
+		RetentionDays:         cfg.telemetryRetentionDays,
+		ExternalSpanExporter:  extExporter,
+		ExternalMeterProvider: extMeter,
+		ResultLimit:           int(cfg.JournalResult),
 	})
 	if err != nil {
-		if extExporter != nil {
-			return nil, errors.Join(err, extExporter.Shutdown(context.WithoutCancel(ctx)))
-		}
-		return nil, err
+		return nil, closeExternalTelemetry(ctx, err, extExporter, extMeter)
 	}
 	table, err := modelsTable()
 	if err != nil {

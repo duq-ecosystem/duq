@@ -85,6 +85,7 @@ type Collector struct {
 	nodeErrors     metric.Int64Counter
 	tokenAlerts    metric.Int64Counter
 	failureAlerts  metric.Int64Counter
+	telemetryDrops metric.Int64Counter
 
 	mu             sync.Mutex
 	watchdog       tokenWatchdog
@@ -149,28 +150,15 @@ func New(cfg Config) (*Collector, error) {
 		resultLimit = defaultResultLimit
 	}
 	ring := newSpanRing(spanCap)
-	batch, downstream, err := buildSpanProcessors(cfg, ring, nowFn)
-	if err != nil {
-		return nil, err
-	}
-	res := resource.NewSchemaless(attribute.String("service.name", cmp.Or(cfg.ServiceName, "duq")))
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithResource(res),
-		sdktrace.WithSpanProcessor(NewMaskingSpanProcessor(downstream...)),
-	)
-
 	c := &Collector{
 		records:        cfg.Records,
 		inspect:        cfg.Inspect,
 		reader:         cfg.Reader,
-		batch:          batch,
 		now:            nowFn,
 		startedAt:      nowFn().UTC(),
 		resultLimit:    resultLimit,
-		tp:             tp,
 		mp:             cfg.ExternalMeterProvider,
 		ring:           ring,
-		tracer:         tp.Tracer("duq"),
 		watchdog:       newTokenWatchdog(cfg.TokenWarnThreshold, cfg.TokenWarnWindow),
 		onTokenAlert:   cfg.OnTokenAlert,
 		failures:       newFailureWatchdog(cfg.ToolFailureThreshold, cfg.FailureWarnWindow),
@@ -180,13 +168,24 @@ func New(cfg Config) (*Collector, error) {
 	}
 	if c.mp != nil {
 		if err := c.initMetrics(c.mp.Meter("duq")); err != nil {
-			return nil, errors.Join(err, tp.Shutdown(context.Background()))
+			return nil, err
 		}
 	}
+	batch, downstream, err := buildSpanProcessors(cfg, ring, nowFn, c.recordTelemetryDrop)
+	if err != nil {
+		return nil, err
+	}
+	res := resource.NewSchemaless(attribute.String("service.name", cmp.Or(cfg.ServiceName, "duq")))
+	c.batch = batch
+	c.tp = sdktrace.NewTracerProvider(
+		sdktrace.WithResource(res),
+		sdktrace.WithSpanProcessor(NewMaskingSpanProcessor(downstream...)),
+	)
+	c.tracer = c.tp.Tracer("duq")
 	return c, nil
 }
 
-func buildSpanProcessors(cfg Config, ring *spanRing, nowFn func() time.Time) (*BatchExporter, []sdktrace.SpanProcessor, error) {
+func buildSpanProcessors(cfg Config, ring *spanRing, nowFn func() time.Time, onDrop func(string, int64)) (*BatchExporter, []sdktrace.SpanProcessor, error) {
 	downstream := []sdktrace.SpanProcessor{ring}
 	var batch *BatchExporter
 	if cfg.Writer != nil {
@@ -200,6 +199,7 @@ func buildSpanProcessors(cfg Config, ring *spanRing, nowFn func() time.Time) (*B
 			Retention:       retentionDuration(cfg.RetentionDays),
 			PruneCooldown:   cfg.PruneCooldown,
 			PruneBatchLimit: cfg.PruneBatchLimit,
+			OnDrop:          onDrop,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -241,6 +241,7 @@ func (c *Collector) initMetrics(m metric.Meter) error {
 	c.nodeErrors = counter(m, "duq.node.errors", &errs)
 	c.tokenAlerts = counter(m, "duq.engine.token_alerts", &errs)
 	c.failureAlerts = counter(m, "duq.failure_alerts", &errs)
+	c.telemetryDrops = counter(m, "duq.telemetry.dropped", &errs)
 	return errors.Join(errs...)
 }
 
@@ -270,6 +271,16 @@ func recordHistogram(ctx context.Context, inst metric.Int64Histogram, val int64,
 	if inst != nil {
 		inst.Record(ctx, val, opts...)
 	}
+}
+
+func (c *Collector) recordTelemetryDrop(kind string, count int64) {
+	if c.telemetryDrops != nil {
+		c.telemetryDrops.Add(context.Background(), count, metric.WithAttributes(attribute.String("duq.telemetry.kind", kind)))
+	}
+}
+
+func (c *Collector) flushPending(ctx context.Context) {
+	_ = c.batch.Flush(ctx) //nolint:errcheck // best-effort drain before read; failed writes update dropped_* counters.
 }
 
 // ForceFlush flushes pending spans and usage records to configured exporters.

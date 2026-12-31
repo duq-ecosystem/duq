@@ -151,6 +151,57 @@ func TestResolveWebView2DLL(t *testing.T) {
 	if resolveWebView2DLL(nil, nil, "amd64", nil, nil) != "" {
 		t.Fatal("nil isFile must return empty")
 	}
+
+	if lookupEnvAny(nil, "LOCALAPPDATA") != "" {
+		t.Fatal("lookupEnvAny(nil) must return empty")
+	}
+	upperEnv := func(k string) (string, bool) {
+		switch k {
+		case "PROGRAMFILES(X86)":
+			return " /pf86 ", true
+		case "PROGRAMFILES":
+			return "/pf", true
+		case "LOCALAPPDATA":
+			return "/local", true
+		default:
+			return "", false
+		}
+	}
+	if got := lookupEnvAny(upperEnv, "MISSING", "LOCALAPPDATA", "LocalAppData"); got != "/local" {
+		t.Fatalf("lookupEnvAny(upper) = %q, want /local", got)
+	}
+	mixedEnv := func(k string) (string, bool) {
+		switch k {
+		case "LOCALAPPDATA":
+			return "   ", true
+		case "LocalAppData":
+			return "/mixed-local", true
+		case "ProgramFiles(x86)":
+			return "/mixed-pf86", true
+		case "ProgramFiles":
+			return "/mixed-pf", true
+		default:
+			return "", false
+		}
+	}
+	if got := lookupEnvAny(mixedEnv, "LOCALAPPDATA", "LocalAppData"); got != "/mixed-local" {
+		t.Fatalf("lookupEnvAny(mixed fallback) = %q, want /mixed-local", got)
+	}
+	rootsUpper := webview2AppRoots(upperEnv)
+	rootsMixed := webview2AppRoots(mixedEnv)
+	if len(rootsUpper) != 9 || rootsUpper[0] != filepath.Join("/pf86", "Microsoft", "EdgeWebView", "Application") ||
+		rootsUpper[3] != filepath.Join("/pf", "Microsoft", "EdgeWebView", "Application") ||
+		rootsUpper[6] != filepath.Join("/local", "Microsoft", "EdgeWebView", "Application") {
+		t.Fatalf("webview2AppRoots(upper) = %v", rootsUpper)
+	}
+	if len(rootsMixed) != 9 || rootsMixed[0] != filepath.Join("/mixed-pf86", "Microsoft", "EdgeWebView", "Application") ||
+		rootsMixed[3] != filepath.Join("/mixed-pf", "Microsoft", "EdgeWebView", "Application") ||
+		rootsMixed[6] != filepath.Join("/mixed-local", "Microsoft", "EdgeWebView", "Application") {
+		t.Fatalf("webview2AppRoots(mixed) = %v", rootsMixed)
+	}
+	if len(webview2AppRoots(nil)) != 0 {
+		t.Fatal("webview2AppRoots(nil) must be empty")
+	}
 }
 
 func TestTrayDuckPNG(t *testing.T) {

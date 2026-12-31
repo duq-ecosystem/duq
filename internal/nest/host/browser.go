@@ -392,7 +392,7 @@ func convertBrowserAction(act ui.Action, snapID string, cache *snapshotCache) (b
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,
-		Key:       formatActionKey(act.Modifiers, act.Key),
+		Key:       resolveActionKey(act),
 		DeltaX:    act.DeltaX,
 		DeltaY:    act.DeltaY,
 		TimeoutMs: act.TimeoutMs,
@@ -428,7 +428,7 @@ func convertScreenAction(act ui.Action, snapID string, cache *snapshotCache) (cu
 		ToX:       toX,
 		ToY:       toY,
 		Text:      act.Text,
-		Key:       formatActionKey(act.Modifiers, act.Key),
+		Key:       resolveActionKey(act),
 		DeltaX:    act.DeltaX,
 		DeltaY:    act.DeltaY,
 		TimeoutMs: act.TimeoutMs,
@@ -444,6 +444,14 @@ func resolveDragTarget(act ui.Action, snapID string, cache *snapshotCache) (stri
 		return strings.TrimSpace(act.ToRef), bounds.X + bounds.W/2, bounds.Y + bounds.H/2, nil
 	}
 	return "", act.ToX, act.ToY, nil
+}
+
+func resolveActionKey(act ui.Action) string {
+	baseKey := act.Key
+	if len(act.Modifiers) > 0 && strings.TrimSpace(baseKey) == "" && act.Kind == ui.ActionPress {
+		baseKey = act.Text
+	}
+	return formatActionKey(act.Modifiers, baseKey)
 }
 
 func formatActionKey(modifiers []string, key string) string {
@@ -471,7 +479,7 @@ func normalizeModifier(raw string) string {
 		return ""
 	case "ctrl", "control":
 		return "Ctrl"
-	case "cmd", "command", "meta":
+	case "cmd", "command", "meta", "super":
 		return "Meta"
 	case "alt", "option":
 		return "Alt"

@@ -25,7 +25,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.24
 	github.com/distribution/reference v0.6.0
-	github.com/duq-ecosystem/cua v0.4.3
+	github.com/duq-ecosystem/cua v0.4.4
 	github.com/duq-ecosystem/engine v0.1.0
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/google/jsonschema-go v0.4.3
@@ -40,6 +40,7 @@ require (
 	github.com/yalue/onnxruntime_go v1.38.0
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
 	go.opentelemetry.io/otel v1.47.0
+	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0

@@ -18,6 +18,7 @@ const fakeGTKSource = `
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -34,6 +35,8 @@ static idle_node* q_tail = NULL;
 static void (*cb_toggle)(void*, void*) = NULL;
 static void (*cb_ptt)(void*, void*) = NULL;
 static void (*cb_mute)(void*, void*) = NULL;
+static int (*cb_btn)(void*, void*, void*) = NULL;
+static void* cb_btn_data = NULL;
 static int sig_idx = 0;
 
 static void log_line(const char* fmt, const char* s, int a, int b) {
@@ -61,6 +64,8 @@ static int cur_wx = 1516, cur_wy = 974;
 void gtk_window_move(void* w, int x, int y) { (void)w; cur_wx = x; cur_wy = y; log_line("move:%s%d,%d\n", "", x, y); }
 void gtk_window_get_position(void* w, int* x, int* y) { (void)w; if (x) *x = cur_wx; if (y) *y = cur_wy; }
 void gtk_window_stick(void* w) { (void)w; log_line("stick%s\n", "", 0, 0); }
+void gtk_window_present(void* w) { (void)w; log_line("present%s\n", "", 0, 0); }
+void gtk_widget_grab_focus(void* w) { (void)w; log_line("grab_focus%s\n", "", 0, 0); }
 void gtk_container_add(void* a, void* b) { (void)a; (void)b; }
 void gtk_widget_set_app_paintable(void* w, int v) { (void)w; (void)v; }
 void* gtk_widget_get_screen(void* w) { (void)w; return (void*)0x2; }
@@ -87,7 +92,12 @@ void* gtk_menu_item_new_with_label(const char* l) { log_line("menu:%s\n", l, 0, 
 void gtk_menu_shell_append(void* m, void* i) { (void)m; (void)i; }
 
 unsigned long g_signal_connect_data(void* inst, const char* sig, void* fn, void* d, void* n, int f) {
-	(void)inst; (void)sig; (void)d; (void)n; (void)f;
+	(void)inst; (void)n; (void)f;
+	if (sig && strcmp(sig, "button-press-event") == 0) {
+		cb_btn = (int(*)(void*, void*, void*))fn;
+		cb_btn_data = d;
+		return 100;
+	}
 	if (sig_idx == 0) cb_toggle = (void(*)(void*, void*))fn;
 	if (sig_idx == 1) cb_ptt = (void(*)(void*, void*))fn;
 	if (sig_idx == 2) cb_mute = (void(*)(void*, void*))fn;
@@ -138,6 +148,7 @@ void gtk_main(void) {
 		pthread_mutex_unlock(&mu);
 		if (n) {
 			n->fn(n->data);
+			if (running && cb_btn) cb_btn((void*)0x4, NULL, cb_btn_data);
 			free(n);
 		}
 		if (done) break;
@@ -179,6 +190,8 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 		t.Fatal("OpenDesktop(fakegtk) = nil")
 	}
 	d.SetLayout(true, false)
+	d.SetLayout(true, true)
+	d.SetLayout(true, false)
 	d.SetLayout(false, true)
 	d.SetLayout(false, false)
 	d.SetVisible(false)
@@ -213,6 +226,8 @@ func TestLinuxDesktopOpenWindowWebViewTrayAndResize(t *testing.T) {
 		"menu:Mute / Unmute Mic",
 		"resize:380x460",
 		"move:1516,572",
+		"present",
+		"grab_focus",
 		"resize:380x108",
 		"move:1516,924",
 		"resize:380x58",

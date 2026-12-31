@@ -19,8 +19,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -110,6 +114,8 @@ type outside struct {
 	nestReady func(socket string) func(ctx context.Context) error
 	// spanExporter builds an optional external OTLP HTTP span exporter; an empty endpoint returns nil, nil.
 	spanExporter func(ctx context.Context, endpoint string) (sdktrace.SpanExporter, error)
+	// meterProvider builds an optional external OTLP HTTP MeterProvider; an empty endpoint returns nil, nil.
+	meterProvider func(ctx context.Context, endpoint string) (*sdkmetric.MeterProvider, error)
 }
 
 // database is the core's database as the core uses it.
@@ -190,7 +196,8 @@ func realOutside() outside {
 		nestReady: func(socket string) func(ctx context.Context) error {
 			return nesthost.Readiness(socket).Ready
 		},
-		spanExporter: newOTLPSpanExporter,
+		spanExporter:  newOTLPSpanExporter,
+		meterProvider: newOTLPMeterProvider,
 	}
 }
 
@@ -198,17 +205,39 @@ func setTracePropagator() {
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 }
 
-func normalizeOTLPEndpointURL(endpoint string) (string, error) {
+func parseOTLPBaseURL(endpoint string) (*url.URL, error) {
 	trimmed := strings.TrimSpace(endpoint)
 	if trimmed == "" {
-		return "", nil
+		return nil, nil //nolint:nilnil // empty endpoint signals disabled OTLP export.
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("invalid OTLP endpoint %q: expected http:// or https:// URL", endpoint)
+		return nil, fmt.Errorf("invalid OTLP endpoint %q: expected http:// or https:// URL", endpoint)
+	}
+	return u, nil
+}
+
+func normalizeOTLPEndpointURL(endpoint string) (string, error) {
+	u, err := parseOTLPBaseURL(endpoint)
+	if err != nil || u == nil {
+		return "", err
 	}
 	if u.Path == "" || u.Path == "/" {
 		u.Path = "/v1/traces"
+	}
+	return u.String(), nil
+}
+
+func normalizeOTLPMetricEndpointURL(endpoint string) (string, error) {
+	u, err := parseOTLPBaseURL(endpoint)
+	if err != nil || u == nil {
+		return "", err
+	}
+	switch {
+	case u.Path == "" || u.Path == "/":
+		u.Path = "/v1/metrics"
+	case strings.HasSuffix(u.Path, "/v1/traces"):
+		u.Path = strings.TrimSuffix(u.Path, "/v1/traces") + "/v1/metrics"
 	}
 	return u.String(), nil
 }
@@ -227,6 +256,30 @@ func newOTLPSpanExporterWithOptions(ctx context.Context, endpoint string, extra 
 	}
 	opts := append([]otlptracehttp.Option{otlptracehttp.WithEndpointURL(normalized)}, extra...)
 	return otlptracehttp.New(ctx, opts...)
+}
+
+func newOTLPMeterProvider(ctx context.Context, endpoint string) (*sdkmetric.MeterProvider, error) {
+	return newOTLPMeterProviderWithOptions(ctx, endpoint)
+}
+
+func newOTLPMeterProviderWithOptions(ctx context.Context, endpoint string, extra ...otlpmetrichttp.Option) (*sdkmetric.MeterProvider, error) {
+	normalized, err := normalizeOTLPMetricEndpointURL(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if normalized == "" {
+		return nil, nil //nolint:nilnil // empty endpoint disables external OTLP metrics without opening a client.
+	}
+	opts := append([]otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(normalized)}, extra...)
+	exp, err := otlpmetrichttp.New(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	res := resource.NewSchemaless(attribute.String("service.name", "duqcore"))
+	return sdkmetric.NewMeterProvider(
+		sdkmetric.WithResource(res),
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exp)),
+	), nil
 }
 
 func readHostNodeTargetBinary(goos, goarch string) ([]byte, []byte, error) {

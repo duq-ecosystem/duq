@@ -2129,4 +2129,60 @@ func TestHostExecColdLaunchPollsUntilRichAccessibilityTreeOrBudget(t *testing.T)
 			}
 		})
 	})
+
+	t.Run("detached_node_command_grace_timeout_and_window_poll_exhaustion", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			laptop := nodestest.Name(t, "laptop")
+			nodesMem := nodestest.New()
+			var pollCalls atomic.Int32
+			nodesMem.Connect(laptop, nodestest.Peer{
+				ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+					if isPostLaunchWindowReq(req.RequestID) {
+						pollCalls.Add(1)
+					}
+					// Always return only the pre-existing window so all 45 windowPollAttempts exhaust without a new window.
+					return []ui.Window{{ID: "0x01", App: "shell", Title: "Shell"}}, nil
+				},
+			})
+			releaseExec := make(chan struct{})
+			nodeExec := &fakeNodeExec{
+				execFn: func(_ context.Context, _ nodes.Name, _ string, _ string, _ int32, _ string) (nodes.ExecResult, error) {
+					<-releaseExec
+					return nodes.ExecResult{}, nil
+				},
+			}
+			var gotHostExec string
+			tl, err := uitools.UITaskTool(uitools.Config{
+				NodesScreen: nodesMem,
+				NodesExec:   nodeExec,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"obsidian","background":true,"keep_open":true}`))
+					if callErr != nil || res.IsError {
+						return engine.Reply{}, fmt.Errorf("host_exec = (%+v, %w)", res, callErr)
+					}
+					gotHostExec = res.Content
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "launched")}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = callOK(t, tl, `{"goal":"Launch background daemonless GUI on node","domain":"screen","target":"laptop","keep_opened_apps":true,"vision":false}`)
+			close(releaseExec)
+			synctest.Wait()
+
+			if gotHostExec != "spawned=true background=true" {
+				t.Fatalf("gotHostExec = %q, want %q", gotHostExec, "spawned=true background=true")
+			}
+			if pollCalls.Load() != 45 {
+				t.Fatalf("pollCalls = %d, want 45", pollCalls.Load())
+			}
+			// 80ms detachedWaitGrace + 44 * 60ms windowPollInterval = 2720ms virtual time (~0ms wall clock).
+			if elapsed := time.Since(start); elapsed != 2720*time.Millisecond {
+				t.Fatalf("virtual elapsed = %v, want 2720ms", elapsed)
+			}
+		})
+	})
 }

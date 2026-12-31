@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -397,12 +396,10 @@ func (h *wv2Host) close() {
 }
 
 func webview2ProfileDir(env func(string) (string, bool)) string {
-	if env != nil {
-		if base, _ := env("LocalAppData"); strings.TrimSpace(base) != "" {
-			dir := filepath.Join(base, "duq-node", "webview2")
-			if err := os.MkdirAll(dir, 0o700); err == nil {
-				return dir
-			}
+	if base := lookupEnvAny(env, "LOCALAPPDATA", "LocalAppData", "localappdata"); base != "" {
+		dir := filepath.Join(base, "duq-node", "webview2")
+		if err := os.MkdirAll(dir, 0o700); err == nil {
+			return dir
 		}
 	}
 	dir, err := os.MkdirTemp("", "duq-node-wv2-*")
@@ -427,21 +424,7 @@ func findWebView2DLL(w32 *win32Procs, env func(string) (string, bool)) string {
 			}
 		}
 	}
-	var appRoots []string
-	if env != nil {
-		for _, key := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {
-			base, _ := env(key)
-			if strings.TrimSpace(base) == "" {
-				continue
-			}
-			appRoots = append(appRoots,
-				filepath.Join(base, "Microsoft", "EdgeWebView", "Application"),
-				filepath.Join(base, "Microsoft", "EdgeCore"),
-				filepath.Join(base, "Microsoft", "Edge", "Application"),
-			)
-		}
-	}
-	return resolveWebView2DLL(regDirs, appRoots, runtime.GOARCH, readDirNames, isRegularFile)
+	return resolveWebView2DLL(regDirs, webview2AppRoots(env), runtime.GOARCH, readDirNames, isRegularFile)
 }
 
 func readWinRegString(w32 *win32Procs, root uintptr, subKey, valueName string, access uintptr) string {
