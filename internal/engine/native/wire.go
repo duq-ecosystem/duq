@@ -26,15 +26,11 @@ type (
 	functionDefinition = engnative.FunctionDefinition
 	toolCall           = engnative.ToolCall
 	functionCall       = engnative.FunctionCall
-	toolCallDelta      = engnative.ToolCallDelta
 	completionRequest  = engnative.CompletionRequest
 	chunk              = engnative.Chunk
 	delta              = engnative.Delta
 	statusError        = engnative.StatusError
 )
-
-// The text of this error is shown to the owner as sentences, so it ends with a period.
-var errBalance = engnative.ErrBalanceExhausted
 
 func dialogUsage(u *engnative.APIUsage) dialog.Usage {
 	if u == nil {
