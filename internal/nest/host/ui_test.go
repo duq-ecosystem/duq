@@ -133,6 +133,13 @@ func (f *fakeDesktopDriver) FocusWindow(_ context.Context, id string) error {
 	return f.focusErr
 }
 
+func (f *fakeDesktopDriver) CloseWindow(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.windows = slices.DeleteFunc(f.windows, func(w desktop.Window) bool { return w.ID == id })
+	return nil
+}
+
 func (f *fakeDesktopDriver) Snapshot(_ context.Context, opts desktop.SnapshotOptions) (cua.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -663,6 +670,20 @@ func TestScreenAndEnv(t *testing.T) {
 
 func TestNewBrowserLifecycle(t *testing.T) {
 	t.Parallel()
+
+	fd := &fakeDesktopDriver{
+		windows: []desktop.Window{{ID: "0x1", Title: "Main"}, {ID: "0x2", Title: "Temp"}},
+	}
+	ns := newScreenWithOpen(func() (desktop.Driver, error) { return fd, nil })
+	if initWins, err := ns.ScreenWindows(t.Context(), ui.WindowsRequest{}); err != nil || len(initWins) != 2 {
+		t.Fatalf("nest initial ScreenWindows = (%v, %v)", initWins, err)
+	}
+	if wins, err := ns.ScreenWindows(t.Context(), ui.WindowsRequest{CloseWindowIDs: []string{"0x2"}, EndSession: true}); err != nil || wins != nil {
+		t.Fatalf("nest ScreenWindows(CloseWindowIDs+EndSession) = (%v, %v)", wins, err)
+	}
+	if rem, err := ns.ScreenWindows(t.Context(), ui.WindowsRequest{}); err != nil || len(rem) != 1 || rem[0].ID != "0x1" {
+		t.Fatalf("nest remaining windows = %+v, err=%v", rem, err)
+	}
 
 	s := NewScreen(Installation(t.TempDir()), nil)
 	if wins, err := s.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil || wins != nil {

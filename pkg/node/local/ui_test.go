@@ -75,6 +75,13 @@ func (f *fakeDesktopDriver) FocusWindow(_ context.Context, id string) error {
 	return f.focusErr
 }
 
+func (f *fakeDesktopDriver) CloseWindow(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.windows = slices.DeleteFunc(f.windows, func(w desktop.Window) bool { return w.ID == id })
+	return nil
+}
+
 func (f *fakeDesktopDriver) Snapshot(_ context.Context, opts desktop.SnapshotOptions) (cua.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1292,23 +1299,47 @@ func TestPipelineScreenWindowsAndBrowserTabsStartUISessionPresenceOnEntryAndEndI
 		t.Fatalf("unopened BrowserTabs(EndSession) = (%v, %v), openCalls=%d", tabs, err, browserOpenCalls)
 	}
 
-	// 1. ScreenWindows starts SCREEN · WORKING immediately and ScreenWindows(EndSession: true) concludes to SCREEN · DONE.
-	scr := newScreenWithOpen(func() (desktop.Driver, error) { return &fakeDesktopDriver{}, nil }, srv)
+	// 1. Standalone ScreenSnapshot outside a session concludes directly to SCREEN · DONE (no 12s Working linger).
+	fd := &fakeDesktopDriver{
+		windows: []desktop.Window{{ID: "0x41", Title: "IDE"}, {ID: "0x42", Title: "Calculator"}},
+		snap:    cua.Snapshot{ID: "s1", Title: "IDE"},
+	}
+	scr := newScreenWithOpen(func() (desktop.Driver, error) { return fd, nil }, srv)
+	if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
+		t.Fatalf("standalone ScreenSnapshot: %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateDone {
+		t.Fatalf("after standalone ScreenSnapshot HudView = %+v, want SCREEN · done", v)
+	}
+
+	// 2. ScreenWindows starts SCREEN · WORKING, ScreenSnapshot inside session keeps WORKING, and CloseWindowIDs + EndSession closes temporary windows and concludes to DONE.
 	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); err != nil {
 		t.Fatalf("ScreenWindows: %v", err)
 	}
 	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateWorking {
 		t.Fatalf("after ScreenWindows HudView = %+v, want SCREEN · working", v)
 	}
-	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil {
-		t.Fatalf("ScreenWindows(EndSession): %v", err)
+	if _, err := scr.ScreenSnapshot(t.Context(), ui.ScreenSnapshotRequest{}); err != nil {
+		t.Fatalf("in-session ScreenSnapshot: %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateWorking {
+		t.Fatalf("after in-session ScreenSnapshot HudView = %+v, want SCREEN · working", v)
+	}
+	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{CloseWindowIDs: []string{"0x42"}, EndSession: true}); err != nil {
+		t.Fatalf("ScreenWindows(CloseWindowIDs+EndSession): %v", err)
 	}
 	if v := readHudState(srv); v.ActDomain != host.ActDomainScreen || v.ActState != host.ActStateDone {
 		t.Fatalf("after ScreenWindows(EndSession) HudView = %+v, want SCREEN · done", v)
 	}
+	if rem, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{}); err != nil || len(rem) != 1 || rem[0].ID != "0x41" {
+		t.Fatalf("remaining windows after CloseWindowIDs = %+v, err=%v, want [0x41]", rem, err)
+	}
+	if _, err := scr.ScreenWindows(t.Context(), ui.WindowsRequest{EndSession: true}); err != nil {
+		t.Fatalf("ScreenWindows(EndSession): %v", err)
+	}
 
-	// 2. BrowserTabs(TabsList) starts BROWSER · WORKING immediately and BrowserTabs(EndSession: true) concludes to BROWSER · DONE.
-	fb := &fakeBrowserBackend{}
+	// 3. BrowserTabs(TabsList) starts BROWSER · WORKING immediately, BrowserSnapshot refreshes it, and BrowserTabs(EndSession: true) concludes to BROWSER · DONE.
+	fb := &fakeBrowserBackend{snap: cua.Snapshot{ID: "b1", URL: "https://duq.dev"}}
 	br := newBrowserWithOpen(BrowserConfig{Mode: "managed", ProfileDir: t.TempDir(), Hud: srv}, func(browser.Config) *browserBackend {
 		return fb.backend()
 	})
@@ -1317,6 +1348,12 @@ func TestPipelineScreenWindowsAndBrowserTabsStartUISessionPresenceOnEntryAndEndI
 	}
 	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateWorking {
 		t.Fatalf("after BrowserTabs(TabsList) HudView = %+v, want BROWSER · working", v)
+	}
+	if _, err := br.BrowserSnapshot(t.Context(), ui.BrowserSnapshotRequest{}); err != nil {
+		t.Fatalf("in-session BrowserSnapshot: %v", err)
+	}
+	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateWorking {
+		t.Fatalf("after in-session BrowserSnapshot HudView = %+v, want BROWSER · working", v)
 	}
 	if _, err := br.BrowserTabs(t.Context(), ui.TabsRequest{EndSession: true}); err != nil {
 		t.Fatalf("BrowserTabs(EndSession): %v", err)

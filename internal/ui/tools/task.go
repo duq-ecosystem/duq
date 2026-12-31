@@ -39,7 +39,7 @@ const (
 )
 
 const uiTaskSystemPrompt = `You are Duq's fast UI-Executor operating browser and/or desktop UI tools on one target host.
-Start directly from the pre-seeded initial UI state in the prompt instead of re-listing windows/tabs or re-taking an identical snapshot.
+Start directly from the pre-seeded initial UI state in the prompt instead of re-listing windows/tabs; for desktop tasks, [screen_windows] is pre-seeded — if the target app is not open yet, launch it directly with host_exec(background=true), or if it is already open, call screen_snapshot(window_id=...) on that target window first.
 Batch consecutive actions into one *_act call when @e1..@eN refs or keyboard shortcuts are known (for example, typing an expression and pressing Return in one screen_act call), and read the post-action snapshot returned by *_act.
 Both host_exec(background=true) and browser_tabs(op="open"|"activate") automatically return the new window or tab @e1..@eN snapshot in the same tool result — act directly on those refs without calling *_snapshot first.
 Temporary browser tabs (keep_opened_tabs=false) and temporary desktop windows opened via host_exec(background=true, keep_open=false) are closed automatically when ui_task completes: once you see the needed answer or state in the snapshot, stop calling tools and reply immediately without spending extra tool calls closing them (pass keep_open=true only when the owner asked to leave the app open).
@@ -68,7 +68,7 @@ type preSeededFrame struct {
 type taskRunner struct {
 	cheapEngine    engine.Engine
 	cheapFits      func(engine.Request) bool
-	endSessions    func(context.Context)
+	endSessions    func(ctx context.Context, closeWindowIDs []string, endSession bool)
 	goal           string
 	domain         string
 	pinnedTarget   string
@@ -422,12 +422,11 @@ func (r *taskRunner) prefetchFirstFrame(ctx context.Context) preSeededFrame {
 	var (
 		wg       sync.WaitGroup
 		frame    preSeededFrame
-		screenO  uiObservation
 		browserO uiObservation
 	)
 	if usesScreenDomain(r.domain) {
 		wg.Go(func() {
-			frame.windows, frame.screenSnapshot = r.prefetchScreenFrame(ctx, &screenO)
+			frame.windows = r.prefetchScreenWindows(ctx)
 		})
 	}
 	if usesBrowserDomain(r.domain) {
@@ -438,9 +437,6 @@ func (r *taskRunner) prefetchFirstFrame(ctx context.Context) preSeededFrame {
 	wg.Wait()
 
 	r.mu.Lock()
-	if screenO.hasSnapshot {
-		r.recordSnapshot(screenO.snapshot)
-	}
 	if browserO.hasSnapshot {
 		r.recordSnapshot(browserO.snapshot)
 	}
@@ -448,30 +444,18 @@ func (r *taskRunner) prefetchFirstFrame(ctx context.Context) preSeededFrame {
 	return frame
 }
 
-func (r *taskRunner) prefetchScreenFrame(ctx context.Context, obs *uiObservation) (windows, snapshot string) {
+func (r *taskRunner) prefetchScreenWindows(ctx context.Context) string {
 	targetArg, ok := r.marshalPinnedArgs(nil)
 	if !ok {
-		return "", ""
+		return ""
 	}
 	var winObs uiObservation
 	if tl, hasWin := r.byName["screen_windows"]; hasWin {
 		if res, err := tl.Call(withObservation(ctx, &winObs), targetArg); err == nil && !res.IsError {
-			windows = res.Content
+			return res.Content
 		}
 	}
-	extra := map[string]any{"vision": false}
-	if winObs.focusedWindowID != "" {
-		extra["window_id"] = winObs.focusedWindowID
-	}
-	snapArg, ok := r.marshalPinnedArgs(extra)
-	if ok {
-		if tl, hasSnap := r.byName["screen_snapshot"]; hasSnap {
-			if res, err := tl.Call(withObservation(ctx, obs), snapArg); err == nil && !res.IsError {
-				snapshot = res.Content
-			}
-		}
-	}
-	return windows, snapshot
+	return ""
 }
 
 func (r *taskRunner) prefetchBrowserFrame(ctx context.Context, obs *uiObservation) (tabs, snapshot string) {
@@ -588,35 +572,40 @@ func cutNeedsOwnerMarker(note string) (string, bool) {
 
 func (r *taskRunner) finalize(ctx context.Context, status, summary string) tools.Result {
 	r.autoCloseOpenedTabs(ctx, r.collectTabsToClose(status))
-	r.autoCloseOpenedWindows(ctx, r.collectWindowsToClose(status))
-	if status != statusInterrupted && r.endSessions != nil {
-		r.endSessions(ctx)
+	winIDs := r.collectWindowsToClose(status)
+	endSess := status != statusInterrupted
+	if r.endSessions != nil && (endSess || len(winIDs) > 0) {
+		r.endSessions(ctx, winIDs, endSess)
 	}
 	return r.formatResult(status, summary)
 }
 
-func buildSessionEnder(cfg Config, route targetRoute, domain string) func(context.Context) {
-	return func(ctx context.Context) {
+func buildSessionEnder(cfg Config, route targetRoute, domain string) func(context.Context, []string, bool) {
+	return func(ctx context.Context, closeWindowIDs []string, endSession bool) {
 		endCtx := context.WithoutCancel(ctx)
-		if usesScreenDomain(domain) {
-			endScreenSession(endCtx, cfg, route)
+		if usesScreenDomain(domain) && (endSession || len(closeWindowIDs) > 0) {
+			endScreenSession(endCtx, cfg, route, closeWindowIDs, endSession)
 		}
-		if usesBrowserDomain(domain) {
+		if usesBrowserDomain(domain) && endSession {
 			endBrowserSession(endCtx, cfg, route)
 		}
 	}
 }
 
-func endScreenSession(ctx context.Context, cfg Config, route targetRoute) {
-	req := ui.WindowsRequest{RequestID: "ui_task_end", EndSession: true}
+func endScreenSession(ctx context.Context, cfg Config, route targetRoute, closeWindowIDs []string, endSession bool) {
+	req := ui.WindowsRequest{
+		RequestID:      "ui_task_end",
+		CloseWindowIDs: closeWindowIDs,
+		EndSession:     endSession,
+	}
 	if route.isNest {
 		if cfg.NestScreen != nil {
-			_, _ = cfg.NestScreen.ScreenWindows(ctx, req) //nolint:errcheck // best-effort HUD session conclusion.
+			_, _ = cfg.NestScreen.ScreenWindows(ctx, req) //nolint:errcheck // best-effort window cleanup and HUD session conclusion.
 		}
 		return
 	}
 	if cfg.NodesScreen != nil {
-		_, _ = cfg.NodesScreen.ScreenWindows(ctx, route.node, req) //nolint:errcheck // best-effort HUD session conclusion.
+		_, _ = cfg.NodesScreen.ScreenWindows(ctx, route.node, req) //nolint:errcheck // best-effort window cleanup and HUD session conclusion.
 	}
 }
 
@@ -679,54 +668,6 @@ func (r *taskRunner) autoCloseOpenedTabs(ctx context.Context, tabsToClose []ui.T
 			r.mu.Unlock()
 		}
 	}
-}
-
-func (r *taskRunner) autoCloseOpenedWindows(ctx context.Context, winIDs []string) {
-	if len(winIDs) == 0 {
-		return
-	}
-	actTool, ok := r.byName["screen_act"]
-	if !ok {
-		return
-	}
-	openSet := r.currentOpenWindowSet(ctx)
-	for _, id := range winIDs {
-		if openSet != nil && !openSet[id] {
-			continue
-		}
-		closeArgs, ok := r.marshalPinnedArgs(map[string]any{
-			"window_id": id,
-			"vision":    false,
-			"steps":     []map[string]any{{"kind": "press", "key": "Alt+F4"}},
-		})
-		if !ok {
-			continue
-		}
-		if _, err := actTool.Call(ctx, closeArgs); err != nil {
-			continue
-		}
-	}
-}
-
-func (r *taskRunner) currentOpenWindowSet(ctx context.Context) map[string]bool {
-	winTool, ok := r.byName["screen_windows"]
-	if !ok {
-		return nil
-	}
-	targetArg, ok := r.marshalPinnedArgs(nil)
-	if !ok {
-		return nil
-	}
-	var obs uiObservation
-	res, err := winTool.Call(withObservation(ctx, &obs), targetArg)
-	if err != nil || res.IsError {
-		return nil
-	}
-	set := make(map[string]bool, len(obs.windowIDs))
-	for _, id := range obs.windowIDs {
-		set[id] = true
-	}
-	return set
 }
 
 func (r *taskRunner) fitRequest(frame preSeededFrame) engine.Request {

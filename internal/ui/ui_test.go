@@ -260,3 +260,19 @@ func TestActResultAbsorbPartialError(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowsRequestCloseWindows(t *testing.T) {
+	t.Parallel()
+
+	req := WindowsRequest{CloseWindowIDs: []string{" 0x1 ", "", "   ", "0x2"}}
+	req.CloseWindows(t.Context(), nil)
+
+	var closed []string
+	req.CloseWindows(t.Context(), func(_ context.Context, id string) error {
+		closed = append(closed, id)
+		return errors.New("ignored")
+	})
+	if len(closed) != 2 || closed[0] != "0x1" || closed[1] != "0x2" {
+		t.Fatalf("CloseWindows closed = %v, want [0x1 0x2]", closed)
+	}
+}

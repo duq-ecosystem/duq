@@ -63,7 +63,7 @@ func TestNilProtoPointers(t *testing.T) {
 	if got := wire.FromProtoBrowserActRequest(nil); !reflect.DeepEqual(got, ui.ActRequest{}) {
 		t.Errorf("FromProtoBrowserActRequest(nil) = %+v, want zero", got)
 	}
-	if got := wire.FromProtoScreenWindowsRequest(nil); got != (ui.WindowsRequest{}) {
+	if got := wire.FromProtoScreenWindowsRequest(nil); !reflect.DeepEqual(got, ui.WindowsRequest{}) {
 		t.Errorf("FromProtoScreenWindowsRequest(nil) = %+v, want zero", got)
 	}
 	if got := wire.FromProtoScreenSnapshotRequest(nil); !reflect.DeepEqual(got, ui.ScreenSnapshotRequest{}) {
@@ -155,8 +155,8 @@ func TestBrowserRequestsAndTabsRoundTrip(t *testing.T) {
 func TestScreenRequestsAndWindowsRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	winReq := ui.WindowsRequest{RequestID: "req-3", FocusWindowID: "w1", EndSession: true}
-	if got := wire.FromProtoScreenWindowsRequest(wire.ToProtoScreenWindowsRequest(winReq)); got != winReq {
+	winReq := ui.WindowsRequest{RequestID: "req-3", FocusWindowID: "w1", CloseWindowIDs: []string{"w2", "w3"}, EndSession: true}
+	if got := wire.FromProtoScreenWindowsRequest(wire.ToProtoScreenWindowsRequest(winReq)); !reflect.DeepEqual(got, winReq) {
 		t.Errorf("ScreenWindowsRequest round-trip = %+v, want %+v", got, winReq)
 	}
 

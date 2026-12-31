@@ -270,9 +270,10 @@ func FromProtoBrowserActRequest(req *uiv1.BrowserActRequest) ui.ActRequest {
 // ToProtoScreenWindowsRequest converts a domain WindowsRequest to protobuf.
 func ToProtoScreenWindowsRequest(req ui.WindowsRequest) *uiv1.ScreenWindowsRequest {
 	return &uiv1.ScreenWindowsRequest{
-		RequestId:     req.RequestID,
-		FocusWindowId: req.FocusWindowID,
-		EndSession:    req.EndSession,
+		RequestId:      req.RequestID,
+		FocusWindowId:  req.FocusWindowID,
+		CloseWindowIds: slices.Clone(req.CloseWindowIDs),
+		EndSession:     req.EndSession,
 	}
 }
 
@@ -282,9 +283,10 @@ func FromProtoScreenWindowsRequest(req *uiv1.ScreenWindowsRequest) ui.WindowsReq
 		return ui.WindowsRequest{}
 	}
 	return ui.WindowsRequest{
-		RequestID:     req.GetRequestId(),
-		FocusWindowID: req.GetFocusWindowId(),
-		EndSession:    req.GetEndSession(),
+		RequestID:      req.GetRequestId(),
+		FocusWindowID:  req.GetFocusWindowId(),
+		CloseWindowIDs: slices.Clone(req.GetCloseWindowIds()),
+		EndSession:     req.GetEndSession(),
 	}
 }
 

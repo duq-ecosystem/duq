@@ -143,11 +143,24 @@ type Window struct {
 	Monitor        int
 }
 
-// WindowsRequest lists open desktop windows, optionally focusing FocusWindowID first or ending the screen UI session.
+// WindowsRequest lists open desktop windows, optionally focusing FocusWindowID, closing CloseWindowIDs, or ending the screen UI session.
 type WindowsRequest struct {
-	RequestID     string
-	FocusWindowID string
-	EndSession    bool
+	RequestID      string
+	FocusWindowID  string
+	CloseWindowIDs []string
+	EndSession     bool
+}
+
+// CloseWindows invokes closeFn best-effort for each non-empty window identifier in CloseWindowIDs.
+func (r WindowsRequest) CloseWindows(ctx context.Context, closeFn func(context.Context, string) error) {
+	if closeFn == nil {
+		return
+	}
+	for _, raw := range r.CloseWindowIDs {
+		if id := strings.TrimSpace(raw); id != "" {
+			_ = closeFn(ctx, id) //nolint:errcheck // best-effort cleanup of task-opened temporary windows.
+		}
+	}
 }
 
 // ScreenSnapshotRequest captures the OS accessibility tree and optional JPEG frame of a window or screen region.

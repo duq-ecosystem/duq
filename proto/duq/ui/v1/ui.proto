@@ -123,11 +123,12 @@ message Window {
   int32 monitor = 6;
 }
 
-// ScreenWindowsRequest lists open desktop windows, optionally focusing focus_window_id first.
+// ScreenWindowsRequest lists open desktop windows, optionally focusing focus_window_id or closing close_window_ids.
 message ScreenWindowsRequest {
   string request_id = 1;
   string focus_window_id = 2;
   bool end_session = 3;
+  repeated string close_window_ids = 4;
 }
 
 // ScreenWindowsResponse returns the open desktop windows.

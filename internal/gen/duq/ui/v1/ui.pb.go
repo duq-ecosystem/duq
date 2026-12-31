@@ -1012,14 +1012,15 @@ func (x *Window) GetMonitor() int32 {
 	return 0
 }
 
-// ScreenWindowsRequest lists open desktop windows, optionally focusing focus_window_id first.
+// ScreenWindowsRequest lists open desktop windows, optionally focusing focus_window_id or closing close_window_ids.
 type ScreenWindowsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	FocusWindowId string                 `protobuf:"bytes,2,opt,name=focus_window_id,json=focusWindowId,proto3" json:"focus_window_id,omitempty"`
-	EndSession    bool                   `protobuf:"varint,3,opt,name=end_session,json=endSession,proto3" json:"end_session,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RequestId      string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	FocusWindowId  string                 `protobuf:"bytes,2,opt,name=focus_window_id,json=focusWindowId,proto3" json:"focus_window_id,omitempty"`
+	EndSession     bool                   `protobuf:"varint,3,opt,name=end_session,json=endSession,proto3" json:"end_session,omitempty"`
+	CloseWindowIds []string               `protobuf:"bytes,4,rep,name=close_window_ids,json=closeWindowIds,proto3" json:"close_window_ids,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ScreenWindowsRequest) Reset() {
@@ -1071,6 +1072,13 @@ func (x *ScreenWindowsRequest) GetEndSession() bool {
 		return x.EndSession
 	}
 	return false
+}
+
+func (x *ScreenWindowsRequest) GetCloseWindowIds() []string {
+	if x != nil {
+		return x.CloseWindowIds
+	}
+	return nil
 }
 
 // ScreenWindowsResponse returns the open desktop windows.
@@ -1385,13 +1393,14 @@ const file_duq_ui_v1_ui_proto_rawDesc = "" +
 	"\x03app\x18\x03 \x01(\tR\x03app\x12\x18\n" +
 	"\afocused\x18\x04 \x01(\bR\afocused\x12'\n" +
 	"\x06bounds\x18\x05 \x01(\v2\x0f.duq.ui.v1.RectR\x06bounds\x12\x18\n" +
-	"\amonitor\x18\x06 \x01(\x05R\amonitor\"~\n" +
+	"\amonitor\x18\x06 \x01(\x05R\amonitor\"\xa8\x01\n" +
 	"\x14ScreenWindowsRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12&\n" +
 	"\x0ffocus_window_id\x18\x02 \x01(\tR\rfocusWindowId\x12\x1f\n" +
 	"\vend_session\x18\x03 \x01(\bR\n" +
-	"endSession\"D\n" +
+	"endSession\x12(\n" +
+	"\x10close_window_ids\x18\x04 \x03(\tR\x0ecloseWindowIds\"D\n" +
 	"\x15ScreenWindowsResponse\x12+\n" +
 	"\awindows\x18\x01 \x03(\v2\x11.duq.ui.v1.WindowR\awindows\"\xc1\x01\n" +
 	"\x15ScreenSnapshotRequest\x12\x1d\n" +
