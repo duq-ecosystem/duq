@@ -31,12 +31,12 @@ When an unallowlisted non-owner sends a private DM, `intake` SHALL make zero eng
 - **THEN** zero engine calls run before the press, the owner receives exactly one `Allow / Block` card for `77`, pressing `Allow` runs `77` in `"dm:<channel>:77"`, and pressing `Block` drops `88` permanently
 
 ### Requirement: Hard non-main tool and context quarantine
-In every non-owner-session turn, the core SHALL physically omit all global owner, host, connector, trigger, journal, telemetry, and cross-chat management tools from `engine.Request.Tools`, offering only chat-local reply/media tools bound to that turn's `Address` (plus a room-scoped `configure_this_chat` tool solely on group turns sent directly by the verified owner), and SHALL frame non-owner participant text with `said.Theirs` and speaker provenance.
+Tool permissions SHALL be gated by user rather than session: owner turns (`isOwnerSession`, `ByOwner`, `kindTrigger`, `kindApproval`) SHALL expose the full `Gate` tool contour (plus room-scoped `configure_this_chat` in groups and `delete`/cross-chat `chat_action`), whereas non-owner turns SHALL physically omit all owner, host, connector, skill, trigger, journal, telemetry, and policy tools, offering only local non-delete `ChatTools` and `said.Theirs` speaker framing.
 
 #### Scenario: Pipeline: Non-main turns expose zero host or connector tools and frame non-owner words
-- **GIVEN** an agent wired with `bash`, `journal`, `manage_chats`, and connected MCP tools
-- **WHEN** a non-owner turn runs in `"group:telegram:-1001"` or `"dm:telegram:77"`, and an owner-authored turn runs in `"group:telegram:-1001"`
-- **THEN** non-owner `engine.Request.Tools` contains none of `bash`, `journal`, `manage_chats`, `configure_this_chat`, `tool_search`, or `tool_call` and frames non-owner text via `said.Theirs`, while the owner-authored group turn additionally exposes only room-scoped `configure_this_chat` bound to `-1001`
+- **GIVEN** an agent wired with `bash`, `journal`, `manage_chats`, skill tools, and connected MCP tools
+- **WHEN** a non-owner turn runs in `"group:telegram:-1001"` or `"dm:telegram:77"` (including attempting `chat_action` `delete`), and an owner-authored turn runs in `"group:telegram:-1001"`
+- **THEN** non-owner `engine.Request.Tools` physically omits `bash`, `journal`, `manage_chats`, `configure_this_chat`, skill tools, `tool_search`, and `tool_call`, refuses `chat_action` `delete`, and frames non-owner text via `said.Theirs`, while the owner-authored group turn exposes full `Gate` tools alongside room-scoped `configure_this_chat` and `chat_action` `delete`
 
 ### Requirement: Group forum topics, mention gating, passive room window, and group prompts
 `telegram` SHALL encapsulate topic routing, `GetChat`/`GetChatMember` metadata, and topic title caches internally (ignoring synthetic `ForumTopicCreated` replies and preserving `forum_topic_edited` titles), emitting `Address`, `ParentAddress`, `ChatTitle`, `ChatContext`, and `BotAdmin`. `intake` SHALL auto-index sub-rooms at zero tokens, preserve non-empty stored titles across regular messages, frame `ChatContext` and room chatter via `said.Theirs`, and suppress typing on `[unaddressed]`.

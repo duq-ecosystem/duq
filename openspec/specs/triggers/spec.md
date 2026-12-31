@@ -7,7 +7,7 @@ Persistent time (`at`, `every`, `cron` with IANA `timezone`) and connector `even
 ## Requirements
 
 ### Requirement: One-shot and recurring time triggers
-Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone`) triggers with optional `(channel, address)`. Owner triggers (default DM or owner DM topics) SHALL run `kind: "trigger"` in an isolated `"trigger:<id>"` session (keeping `"main"` and `"topic:*"` clean, inspectable via `journal`), while group triggers run in `"group:<channel>:<address>"` with `ExternalGate` and `ChatTools`; `at`/`once` disable on fire and missed runs coalesce.
+Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone`) triggers with optional `(channel, address)`. Personal owner triggers (default DM or owner DM topics) SHALL run `kind: "trigger"` in an isolated `"trigger:<id>"` session (keeping `"main"` and `"topic:*"` clean, inspectable via `journal`), while group triggers run as owner turns in `"group:<channel>:<address>"` with `Gate` and `ChatTools`; `at`/`once` disable on fire and missed runs coalesce.
 
 #### Scenario: A one-shot trigger fires at its time and disables itself
 - **GIVEN** the production installation
@@ -30,9 +30,9 @@ Duq SHALL support persistent `at`, `every` (`>= 1s`), and `cron` (IANA `timezone
 - **THEN** it returns the exact UTC instant strictly after `now` without duplicating or stalling on nonexistent local minutes
 
 #### Scenario: Pipeline: A topic-bound trigger runs inside the topic session with external tools and supports in-topic follow-ups
-- **GIVEN** an allowlisted group forum topic `-1001/topic/77` titled `"Club / Crypto Digest"` and an external MCP connector tool alongside owner-only `bash` and `journal` tools
-- **WHEN** the owner creates a trigger targeting `"Crypto Digest"`, the trigger fires and fetches data via the external connector tool to post a digest, and a member replies in `-1001/topic/77` asking a follow-up question about that digest
-- **THEN** `trigger_create` resolves `"Crypto Digest"` to `("telegram", "-1001/topic/77")`, the trigger turn runs directly in `"group:telegram:-1001/topic/77"` seeing the external connector tool and `ChatTools` without `bash` or `journal`, delivers the digest to `-1001/topic/77` without streaming a draft, and the follow-up turn in `"group:telegram:-1001/topic/77"` sees the full digest turn in its own session context
+- **GIVEN** an allowlisted group forum topic `-1001/topic/77` titled `"Club / Crypto Digest"` and owner/connector tools in `Gate` alongside `ChatTools`
+- **WHEN** the owner creates a trigger targeting `"Crypto Digest"`, the trigger fires and fetches data via a connector tool to post a digest, and a non-owner member replies in `-1001/topic/77` asking a follow-up question about that digest
+- **THEN** `trigger_create` resolves `"Crypto Digest"` to `("telegram", "-1001/topic/77")`, the trigger turn runs directly in `"group:telegram:-1001/topic/77"` with owner `Gate` tools and delivers the digest to `-1001/topic/77` without streaming a draft, and the non-owner follow-up turn in `"group:telegram:-1001/topic/77"` runs quarantined to `ChatTools` while seeing the digest turn in its session context
 
 #### Scenario: Pipeline: Personal owner triggers run in isolated trigger sessions and are inspectable from main via journal
 - **GIVEN** an owner conversation in `"main"` and a personal owner trigger `t-daily` calling an owner tool before delivering a brief summary to the owner's DM
