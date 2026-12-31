@@ -1,15 +1,19 @@
 package tools_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/duq-ecosystem/duq/internal/dialog"
 	"github.com/duq-ecosystem/duq/internal/engine"
@@ -180,7 +184,7 @@ func TestPipelineUITaskExecutesPreSeededSingleStepBrowserWorkflowsPinsTargetAndF
 		"domain=browser",
 		"target=laptop",
 		"steps_used=4/8",
-		"vision=false",
+		"vision=true",
 		"url: https://shop.example/step-2",
 		"title: Step 2 Title",
 		"snapshot_id: snap-act-2",
@@ -810,5 +814,616 @@ func TestUITaskEndSessionAndColdWindowTreeRetry(t *testing.T) {
 	mu.Unlock()
 	if afterIntrEnd != 1 {
 		t.Fatalf("screenEndCount after interrupted run = %d, want unchanged 1", afterIntrEnd)
+	}
+}
+
+type stepRecord struct {
+	action string
+	args   string
+	result string
+	dur    time.Duration
+	ok     bool
+}
+
+type syncBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestUITaskObservabilityCallbacks(t *testing.T) {
+	t.Parallel()
+
+	type tagKey struct{}
+	nestMem := nesttest.New()
+	nestMem.Connect(nesttest.Peer{
+		Tabs: []ui.Tab{{ID: "t1", URL: "https://example.com", Title: "Home", Active: true}},
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			if req.Op == ui.TabsOpen {
+				return []ui.Tab{{ID: "t2", URL: req.URL, Title: "data:image/png;base64,TAB_TITLE_SECRET", Active: true}}, nil
+			}
+			return []ui.Tab{{ID: "t1", URL: "https://example.com", Title: "Home", Active: true}}, nil
+		},
+		BrowserSnapshot: ui.Snapshot{ID: "bs1", Title: "Home", URL: "https://example.com"},
+		BrowserActResult: ui.ActResult{
+			Completed: 1,
+			Snapshot:  ui.Snapshot{ID: "bs2", Title: "After", URL: "https://example.com/after"},
+		},
+		Windows: []ui.Window{{ID: "w1", Title: "Desk", App: "app", Focused: true}},
+		ScreenSnapshot: ui.Snapshot{
+			ID:    "ss1",
+			Title: "Desk",
+			JPEG:  []byte{0xff, 0xd8, 0xff},
+		},
+		ScreenActResult: ui.ActResult{
+			Completed: 1,
+			Snapshot:  ui.Snapshot{ID: "ss2", Title: "Desk"},
+		},
+	})
+
+	var (
+		mu          sync.Mutex
+		wrappedList []string
+		wrappedHits []string
+		stepRecords []stepRecord
+		tagCalls    atomic.Int32
+		engineCalls atomic.Int32
+		seenTags    []int32
+	)
+	wrapTool := func(tl tools.Tool) tools.Tool {
+		mu.Lock()
+		wrappedList = append(wrappedList, tl.Name)
+		mu.Unlock()
+		orig := tl.Call
+		tl.Call = func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
+			mu.Lock()
+			wrappedHits = append(wrappedHits, tl.Name)
+			mu.Unlock()
+			if tl.Name == "screen_windows" && strings.Contains(string(raw), "HARD_ERR") {
+				return tools.Result{}, errors.New("boom data:image/png;base64,HARD_SECRET")
+			}
+			return orig(ctx, raw)
+		}
+		return tl
+	}
+	tagStep := func(ctx context.Context) context.Context {
+		n := tagCalls.Add(1)
+		return context.WithValue(ctx, tagKey{}, n)
+	}
+	onStep := func(_ context.Context, action, argsSummary, resultSummary string, dur time.Duration, ok bool) {
+		mu.Lock()
+		stepRecords = append(stepRecords, stepRecord{
+			action: action,
+			args:   argsSummary,
+			result: resultSummary,
+			dur:    dur,
+			ok:     ok,
+		})
+		mu.Unlock()
+	}
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: nestMem,
+		NestScreen:  nestMem,
+		NestExec:    nestMem,
+		WrapTool:    wrapTool,
+		TagStep:     tagStep,
+		OnStep:      onStep,
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			call := engineCalls.Add(1)
+			tag, ok := ctx.Value(tagKey{}).(int32)
+			if !ok {
+				return engine.Reply{}, errors.New("missing TagStep value in context")
+			}
+			mu.Lock()
+			seenTags = append(seenTags, tag)
+			mu.Unlock()
+			if call == 1 {
+				return engine.Reply{}, fmt.Errorf("rejected: %w", engine.ErrMediaUnsupported)
+			}
+			if _, callErr := req.Tools.Call(ctx, "browser_tabs", json.RawMessage(`{"op":"open","url":"https://example.com/new"}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "browser_act", json.RawMessage(`{"steps":[{"kind":"click","ref":"@e7","x":12,"y":34}]}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "screen_snapshot", json.RawMessage(`{"window_id":"w1","vision":true}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"press","key":"Enter","modifiers":["Control"]}]}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"`+strings.Repeat("x", 150)+`"}`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "screen_windows", json.RawMessage(`"bad_args"`)); callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if _, callErr := req.Tools.Call(ctx, "screen_windows", json.RawMessage(`{"focus_window_id":"HARD_ERR","image_base64":"TOP_B64"}`)); callErr == nil {
+				return engine.Reply{}, errors.New("expected hard error from wrapped screen_windows")
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "done")}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool() error = %v", err)
+	}
+
+	res := callOK(t, taskTool, `{"goal":"Exercise callbacks","domain":"all","vision":true}`)
+	if !strings.Contains(res.Content, "status=completed") || !strings.Contains(res.Content, "vision=false") {
+		t.Fatalf("unexpected result content: %q", res.Content)
+	}
+	if strings.Contains(res.Content, "last_steps:") {
+		t.Fatalf("completed result must omit last_steps: %q", res.Content)
+	}
+
+	mu.Lock()
+	gotWrapped := slices.Clone(wrappedList)
+	gotHits := slices.Clone(wrappedHits)
+	gotRecords := slices.Clone(stepRecords)
+	gotTags := slices.Clone(seenTags)
+	mu.Unlock()
+
+	for _, name := range []string{"browser_tabs", "browser_snapshot", "browser_act", "screen_windows", "screen_snapshot", "screen_act", "host_exec"} {
+		if !slices.Contains(gotWrapped, name) {
+			t.Fatalf("WrapTool did not wrap %q; wrapped=%v", name, gotWrapped)
+		}
+		if !slices.Contains(gotHits, name) {
+			t.Fatalf("wrapped tool %q was never invoked; hits=%v", name, gotHits)
+		}
+	}
+	if !slices.Equal(gotTags, []int32{1, 2}) || tagCalls.Load() != 2 {
+		t.Fatalf("TagStep calls/tags = (%d, %v), want (2, [1 2])", tagCalls.Load(), gotTags)
+	}
+	if len(gotRecords) != 7 {
+		t.Fatalf("OnStep count = %d (%+v), want 7", len(gotRecords), gotRecords)
+	}
+	for i, rec := range gotRecords {
+		if rec.dur < 0 {
+			t.Fatalf("record %d (%s) dur = %v, want >= 0", i, rec.action, rec.dur)
+		}
+		for _, forbidden := range []string{"TAB_TITLE_SECRET", "TOP_B64", "HARD_SECRET", "data:image/"} {
+			if strings.Contains(rec.args, forbidden) || strings.Contains(rec.result, forbidden) {
+				t.Fatalf("record %d (%s) leaked %q: args=%q result=%q", i, rec.action, forbidden, rec.args, rec.result)
+			}
+		}
+	}
+	if gotRecords[0].action != "browser_tabs" || !gotRecords[0].ok ||
+		!strings.Contains(gotRecords[0].args, "op=open") ||
+		!strings.Contains(gotRecords[0].args, "target=nest") ||
+		!strings.Contains(gotRecords[0].args, "url=https://example.com/new") ||
+		!strings.Contains(gotRecords[0].result, "[redacted]") {
+		t.Fatalf("record 0 (browser_tabs) = %+v", gotRecords[0])
+	}
+	if gotRecords[1].action != "browser_act" || !gotRecords[1].ok || !strings.Contains(gotRecords[1].args, "@e7") || !strings.Contains(gotRecords[1].args, "(12,34)") {
+		t.Fatalf("record 1 (browser_act) = %+v", gotRecords[1])
+	}
+	if gotRecords[2].action != "screen_snapshot" || !gotRecords[2].ok ||
+		!strings.Contains(gotRecords[2].args, "target=nest") ||
+		!strings.Contains(gotRecords[2].args, "window_id=w1") ||
+		strings.Contains(gotRecords[2].args, "vision=") {
+		t.Fatalf("record 2 (screen_snapshot) = %+v", gotRecords[2])
+	}
+	if gotRecords[3].action != "screen_act" || !gotRecords[3].ok || !strings.Contains(gotRecords[3].args, "key=Enter") || !strings.Contains(gotRecords[3].args, "modifiers=[Control]") {
+		t.Fatalf("record 3 (screen_act) = %+v", gotRecords[3])
+	}
+	wantCmd := `command="` + strings.Repeat("x", 120) + `..."`
+	if gotRecords[4].action != "host_exec" || !strings.Contains(gotRecords[4].args, wantCmd) {
+		t.Fatalf("record 4 (host_exec) args = %q, want %q", gotRecords[4].args, wantCmd)
+	}
+	if gotRecords[5].action != "screen_windows" || gotRecords[5].ok || !strings.Contains(gotRecords[5].result, "error:") {
+		t.Fatalf("record 5 (invalid args) = %+v", gotRecords[5])
+	}
+	if gotRecords[6].action != "screen_windows" || gotRecords[6].ok ||
+		!strings.Contains(gotRecords[6].args, "target=nest") ||
+		!strings.HasPrefix(gotRecords[6].result, "error: boom ") ||
+		!strings.Contains(gotRecords[6].result, "[redacted]") {
+		t.Fatalf("record 6 (hard err) = %+v", gotRecords[6])
+	}
+}
+
+func TestUITaskSafeStepSummaryTable(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		raw        string
+		wantSub    []string
+		forbidSub  []string
+		checkExact bool
+		wantExact  string
+		checkTrunc bool
+	}{
+		{
+			name:      "browser_act_keeps_refs_coords_selector_keys_and_drops_media",
+			raw:       `{"steps":[{"kind":"click","ref":"@e4","to_ref":"@e5","x":120,"y":240,"to_x":300,"to_y":400,"selector":"#btn","key":"Enter","keys":["Control","a"],"modifiers":["Shift"],"url":"https://example.com/path","text":"` + strings.Repeat("t", 120) + `","image":"RAW_IMG","image_base64":"RAW_B64","data_url":"data:image/png;base64,RAW_URI","screenshot":"RAW_SHOT"}]}`,
+			wantSub:   []string{"target=nest", "click", "@e4", "to=@e5", "(120,240)", "to=(300,400)", "selector=#btn", "key=Enter", "keys=[Control,a]", "modifiers=[Shift]", "url=https://example.com/path", `text="` + strings.Repeat("t", 80) + `..."`},
+			forbidSub: []string{"RAW_IMG", "RAW_B64", "RAW_URI", "RAW_SHOT", "data:image/"},
+		},
+		{
+			name:    "op_tab_id_window_id_fields",
+			raw:     `{"op":"activate","tab_id":"tab-9","window_id":"win-3"}`,
+			wantSub: []string{"op=activate", "target=nest", "tab_id=tab-9", "window_id=win-3"},
+		},
+		{
+			name:    "zero_and_string_coords_plus_partial_coord_omitted",
+			raw:     `{"steps":[{"kind":"click","x":0,"y":0},{"kind":"hover","x":"10","y":"20"},{"kind":"move","x":99}]}`,
+			wantSub: []string{"click (0,0)", "hover (10,20)", "move"},
+		},
+		{
+			name:      "string_keys_flags_and_skipped_invalid_step_entries",
+			raw:       `{"keys":"Control+s","modifiers":[123,""],"background":true,"keep_open":true,"vision":false,"steps":["not-a-map",{}]}`,
+			wantSub:   []string{"keys=Control+s", "background=true", "keep_open=true", "vision=false"},
+			forbidSub: []string{"not-a-map", "modifiers="},
+		},
+		{
+			name:      "empty_list_and_command_truncated_to_120_bytes",
+			raw:       `{"keys":[],"steps":[],"command":"` + strings.Repeat("c", 150) + `"}`,
+			wantSub:   []string{`command="` + strings.Repeat("c", 120) + `..."`},
+			forbidSub: []string{strings.Repeat("c", 121), "keys=[]"},
+		},
+		{
+			name:      "data_image_and_base64_uris_redacted_in_string_fields",
+			raw:       `{"url":"DATA:IMAGE/PNG;BASE64,UPPER_SECRET","text":"pre data:audio/wav;base64,AUDIO_SECRET mid ;base64,RAW_SECRET post"}`,
+			wantSub:   []string{"url=[redacted]", `text="pre [redacted] mid [redacted] post"`},
+			forbidSub: []string{"UPPER_SECRET", "AUDIO_SECRET", "RAW_SECRET", ";base64,", "DATA:IMAGE/"},
+		},
+		{
+			name:      "multibyte_utf8_stroke_a_before_media_marker",
+			raw:       `{"text":"` + strings.Repeat("Ⱥ", 30) + `data:image/png;base64,X"}`,
+			wantSub:   []string{strings.Repeat("Ⱥ", 30) + "[redacted]"},
+			forbidSub: []string{"data:image/", ";base64,", ",X"},
+		},
+		{
+			name:      "turkish_dotted_i_before_media_marker",
+			raw:       `{"text":"İİİİ foo data:image/png;base64,SECRET bar"}`,
+			wantSub:   []string{`text="İİİİ foo [redacted] bar"`},
+			forbidSub: []string{"SECRET", "data:image/"},
+		},
+		{
+			name:      "invalid_utf8_bytes_before_media_marker",
+			raw:       "\xff\xfe data:image/png;base64,INV_SECRET",
+			wantSub:   []string{"[redacted]"},
+			forbidSub: []string{"INV_SECRET", "data:image/"},
+		},
+		{
+			name:       "summary_truncates_at_256_bytes_on_valid_utf8_boundary",
+			raw:        `{"url":"` + strings.Repeat("Ж", 100) + `","command":"` + strings.Repeat("Д", 100) + `","text":"` + strings.Repeat("Я", 100) + `"}`,
+			checkTrunc: true,
+		},
+		{
+			name:      "nested_steps_capped_at_max_depth",
+			raw:       `{"steps":[{"kind":"l1","steps":[{"kind":"l2","steps":[{"kind":"l3","steps":[{"kind":"DEEP_STOPPED"}]}]}]}]}`,
+			wantSub:   []string{"l1", "l2", "l3"},
+			forbidSub: []string{"DEEP_STOPPED"},
+		},
+		{
+			name:      "only_media_keys_dropped",
+			raw:       `{"image_base64":"ONLY_SECRET","screenshot":"SHOT_SECRET"}`,
+			forbidSub: []string{"ONLY_SECRET", "SHOT_SECRET"},
+		},
+		{
+			name:      "malformed_json_redacted",
+			raw:       `"bad data:image/jpeg;base64,BAD_URI_SECRET"`,
+			wantSub:   []string{"[redacted]"},
+			forbidSub: []string{"BAD_URI_SECRET", "data:image/"},
+		},
+		{
+			name:       "empty_raw_json",
+			raw:        "",
+			checkExact: true,
+			wantExact:  "target=nest",
+		},
+		{
+			name:       "whitespace_raw_json",
+			raw:        "   \t\n  ",
+			checkExact: true,
+			wantExact:  "target=nest",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			nestMem := nesttest.New()
+			nestMem.Connect(nesttest.Peer{})
+			var captured string
+			taskTool, err := uitools.UITaskTool(uitools.Config{
+				NestBrowser: nestMem,
+				WrapTool: func(tl tools.Tool) tools.Tool {
+					tl.Call = func(context.Context, json.RawMessage) (tools.Result, error) {
+						return tools.Result{Content: "ok"}, nil
+					}
+					return tl
+				},
+				OnStep: func(_ context.Context, action, argsSummary, _ string, _ time.Duration, _ bool) {
+					if action == "browser_act" {
+						captured = argsSummary
+					}
+				},
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(tc.raw)); err != nil {
+						return engine.Reply{}, err
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok")}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatalf("UITaskTool() error = %v", err)
+			}
+			_ = callOK(t, taskTool, `{"goal":"Check summary","domain":"browser","vision":true}`)
+			if tc.checkExact && captured != tc.wantExact {
+				t.Errorf("summary = %q, want exact %q", captured, tc.wantExact)
+			}
+			if tc.checkTrunc {
+				if len(captured) > 259 || !strings.HasSuffix(captured, "...") || !utf8.ValidString(captured) {
+					t.Errorf("truncated summary len=%d validUTF8=%v val=%q", len(captured), utf8.ValidString(captured), captured)
+				}
+			}
+			for _, want := range tc.wantSub {
+				if !strings.Contains(captured, want) {
+					t.Errorf("summary %q missing %q", captured, want)
+				}
+			}
+			for _, forbid := range tc.forbidSub {
+				if strings.Contains(captured, forbid) {
+					t.Errorf("summary %q leaked %q", captured, forbid)
+				}
+			}
+			if tc.name == "zero_and_string_coords_plus_partial_coord_omitted" && strings.Contains(captured, "(99") {
+				t.Errorf("summary %q unexpectedly formatted partial coordinate", captured)
+			}
+		})
+	}
+}
+
+func TestUITaskEndSessionUniqueIDsAndErrorLogging(t *testing.T) {
+	t.Parallel()
+
+	laptop := nodestest.Name(t, "laptop")
+	var (
+		mu         sync.Mutex
+		screenIDs  []string
+		browserIDs []string
+	)
+	recordID := func(dst *[]string, id string, endErr error) error {
+		mu.Lock()
+		*dst = append(*dst, id)
+		mu.Unlock()
+		return endErr
+	}
+
+	screenErr := errors.New("screen end boom")
+	browserErr := errors.New("browser end boom")
+	nestMem := nesttest.New()
+	nestMem.Connect(nesttest.Peer{
+		ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+			if req.EndSession {
+				return nil, recordID(&screenIDs, req.RequestID, screenErr)
+			}
+			return nil, nil
+		},
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			if req.EndSession {
+				return nil, recordID(&browserIDs, req.RequestID, browserErr)
+			}
+			return nil, nil
+		},
+	})
+	nodesMem := nodestest.New()
+	nodesMem.Connect(laptop, nodestest.Peer{
+		ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+			if req.EndSession {
+				return nil, recordID(&screenIDs, req.RequestID, screenErr)
+			}
+			return nil, nil
+		},
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			if req.EndSession {
+				return nil, recordID(&browserIDs, req.RequestID, browserErr)
+			}
+			return nil, nil
+		},
+	})
+
+	var logBuf syncBuf
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser:  nestMem,
+		NestScreen:   nestMem,
+		NodesBrowser: nodesMem,
+		NodesScreen:  nodesMem,
+		CheapEngine:  enginetest.New(enginetest.Answer("done")),
+		Log:          logger,
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool() error = %v", err)
+	}
+
+	_ = callOK(t, taskTool, `{"goal":"Nest end","domain":"all","vision":false}`)
+	_ = callOK(t, taskTool, `{"goal":"Node end","domain":"all","target":"laptop","vision":false}`)
+
+	mu.Lock()
+	gotScreen := slices.Clone(screenIDs)
+	gotBrowser := slices.Clone(browserIDs)
+	mu.Unlock()
+	if len(gotScreen) != 2 || len(gotBrowser) != 2 {
+		t.Fatalf("end request counts = (screen=%d, browser=%d), want (2, 2)", len(gotScreen), len(gotBrowser))
+	}
+	seen := make(map[string]bool, 4)
+	for _, id := range slices.Concat(gotScreen, gotBrowser) {
+		if !strings.HasPrefix(id, "ui_task_end:") || len(id) <= len("ui_task_end:") {
+			t.Fatalf("end request ID %q missing unique ui_task_end: suffix", id)
+		}
+		if seen[id] {
+			t.Fatalf("duplicate end request ID %q", id)
+		}
+		seen[id] = true
+	}
+	logs := logBuf.String()
+	for _, want := range []string{
+		"ui_task: end screen session failed",
+		"ui_task: end browser session failed",
+		"target=nest",
+		"target=laptop",
+		"request_id=ui_task_end:",
+		screenErr.Error(),
+		browserErr.Error(),
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("cleanup logs %q missing %q", logs, want)
+		}
+	}
+
+	// Nil logger ignores cleanup errors without panicking.
+	nilLogTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: nestMem,
+		NestScreen:  nestMem,
+		CheapEngine: enginetest.New(enginetest.Answer("done")),
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool(nil log) error = %v", err)
+	}
+	_ = callOK(t, nilLogTool, `{"goal":"Nest end silent","domain":"all","vision":false}`)
+
+	// Successful cleanup emits zero logs even with a debug-level logger configured.
+	okMem := nesttest.New()
+	okMem.Connect(nesttest.Peer{})
+	var okLogBuf syncBuf
+	okTool, err := uitools.UITaskTool(uitools.Config{
+		NestBrowser: okMem,
+		NestScreen:  okMem,
+		CheapEngine: enginetest.New(enginetest.Answer("done")),
+		Log:         slog.New(slog.NewTextHandler(&okLogBuf, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool(ok log) error = %v", err)
+	}
+	_ = callOK(t, okTool, `{"goal":"Nest end ok","domain":"all","vision":false}`)
+	if got := okLogBuf.String(); got != "" {
+		t.Fatalf("expected no cleanup logs on success, got %q", got)
+	}
+}
+
+func TestUITaskFormatResultUsedVisionAndLastSteps(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		visionArg   bool
+		maxSteps    int
+		stepCount   int
+		returnBlob  bool
+		reply       string
+		wantSub     []string
+		forbidSub   []string
+		wantErrStep bool
+	}{
+		{
+			name:       "vision_allowed_but_unused_reports_false",
+			visionArg:  true,
+			maxSteps:   4,
+			stepCount:  1,
+			returnBlob: false,
+			reply:      "done",
+			wantSub:    []string{"status=completed", "vision=false"},
+			forbidSub:  []string{"last_steps:"},
+		},
+		{
+			name:       "completed_with_six_steps_omits_last_steps",
+			visionArg:  true,
+			maxSteps:   8,
+			stepCount:  6,
+			returnBlob: true,
+			reply:      "done",
+			wantSub:    []string{"status=completed", "vision=true"},
+			forbidSub:  []string{"last_steps:"},
+		},
+		{
+			name:       "max_steps_caps_last_steps_at_five_and_redacts_media",
+			visionArg:  false,
+			maxSteps:   6,
+			stepCount:  7,
+			returnBlob: false,
+			reply:      "still working",
+			wantSub:    []string{"status=max_steps_reached", "vision=false", "last_steps:", "step 2:", "step 6:", "[redacted]"},
+			forbidSub:  []string{"step 1:", "SECRET_URI"},
+		},
+		{
+			name:      "needs_owner_with_zero_steps_omits_last_steps",
+			visionArg: false,
+			maxSteps:  4,
+			stepCount: 0,
+			reply:     "[NEEDS_OWNER] enter 2FA",
+			wantSub:   []string{"status=needs_owner", "vision=false"},
+			forbidSub: []string{"last_steps:"},
+		},
+		{
+			name:        "needs_owner_with_steps_includes_error_and_redaction_in_last_steps",
+			visionArg:   false,
+			maxSteps:    4,
+			stepCount:   2,
+			reply:       "[NEEDS_OWNER] solve captcha",
+			wantSub:     []string{"status=needs_owner", "last_steps:", "step 1:", "step 2:", "error: click failed [redacted]"},
+			forbidSub:   []string{"ERR_IMG", "data:image/"},
+			wantErrStep: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var jpeg []byte
+			if tc.returnBlob {
+				jpeg = []byte{0xff, 0xd8, 0xff}
+			}
+			nestMem := nesttest.New()
+			nestMem.Connect(nesttest.Peer{
+				BrowserSnapshot: ui.Snapshot{ID: "s1", JPEG: jpeg},
+				BrowserActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+					if tc.wantErrStep {
+						return ui.ActResult{}, errors.New("click failed data:image/png;base64,ERR_IMG")
+					}
+					return ui.ActResult{Completed: 1, Snapshot: ui.Snapshot{ID: "s2", JPEG: jpeg}}, nil
+				},
+			})
+			taskTool, err := uitools.UITaskTool(uitools.Config{
+				NestBrowser: nestMem,
+				CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+					for i := range tc.stepCount {
+						raw := fmt.Sprintf(`{"steps":[{"kind":"click","ref":"@e%d","text":"data:image/png;base64,SECRET_URI"}]}`, i+1)
+						if _, err := req.Tools.Call(ctx, "browser_act", json.RawMessage(raw)); err != nil {
+							return engine.Reply{}, err
+						}
+					}
+					return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, tc.reply)}, nil
+				}),
+			})
+			if err != nil {
+				t.Fatalf("UITaskTool() error = %v", err)
+			}
+			res := callOK(t, taskTool, fmt.Sprintf(`{"goal":"Check format","domain":"browser","max_steps":%d,"vision":%t}`, tc.maxSteps, tc.visionArg))
+			for _, want := range tc.wantSub {
+				if !strings.Contains(res.Content, want) {
+					t.Errorf("result %q missing %q", res.Content, want)
+				}
+			}
+			for _, forbid := range tc.forbidSub {
+				if strings.Contains(res.Content, forbid) {
+					t.Errorf("result %q unexpectedly contains %q", res.Content, forbid)
+				}
+			}
+		})
 	}
 }
