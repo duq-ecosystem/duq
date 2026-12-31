@@ -235,7 +235,7 @@ func (in *intake) admitGroup(ctx context.Context, ch channel.Channel, m channel.
 		}
 		return identity.ChatPolicy{}, false, nil
 	}
-	if err := in.syncAllowedGroupRoom(ctx, ch.Name(), m, policy); err != nil {
+	if err := in.syncAllowedGroupRoom(ctx, ch.Name(), m, &policy); err != nil {
 		return identity.ChatPolicy{}, false, err
 	}
 	return policy, true, nil
@@ -250,34 +250,57 @@ func parentChatTitle(address, base, title string) string {
 	return title
 }
 
-func (in *intake) syncAllowedGroupRoom(ctx context.Context, channelName string, m channel.Inbound, policy identity.ChatPolicy) error {
+func (in *intake) syncAllowedGroupRoom(ctx context.Context, channelName string, m channel.Inbound, policy *identity.ChatPolicy) error {
 	if m.ParentAddress != "" && policy.Address != m.Address {
-		return in.allowlist.PutChat(ctx, identity.ChatPolicy{
-			Channel:        channelName,
-			Address:        m.Address,
-			ParentAddress:  m.ParentAddress,
-			Kind:           identity.ChatKindGroup,
-			Status:         identity.ChatStatusAllowed,
-			Title:          cmp.Or(m.ChatTitle, policy.Title),
-			SenderID:       policy.SenderID,
-			RequireMention: policy.RequireMention,
-			Prompt:         "",
-		})
+		return in.indexDiscoveredSubRoom(ctx, channelName, m, policy)
 	}
-	if (m.ChatTitle == "" || m.ChatTitle == policy.Title) && (m.ParentAddress == "" || policy.ParentAddress == m.ParentAddress) {
+	updateTitle := shouldSyncRoomTitle(policy.Title, m.ChatTitle, m)
+	updateParent := m.ParentAddress != "" && policy.ParentAddress != m.ParentAddress
+	if !updateTitle && !updateParent {
 		return nil
 	}
 	stored, ok, err := in.allowlist.ResolveChat(ctx, channelName, m.Address)
 	if err != nil || !ok {
 		return err
 	}
-	if m.ChatTitle != "" {
+	if shouldSyncRoomTitle(stored.Title, m.ChatTitle, m) {
 		stored.Title = m.ChatTitle
 	}
 	if m.ParentAddress != "" && stored.ParentAddress == "" {
 		stored.ParentAddress = m.ParentAddress
 	}
-	return in.allowlist.PutChat(ctx, stored)
+	if err := in.allowlist.PutChat(ctx, stored); err != nil {
+		return err
+	}
+	policy.Title = cmp.Or(stored.Title, policy.Title)
+	return nil
+}
+
+func (in *intake) indexDiscoveredSubRoom(ctx context.Context, channelName string, m channel.Inbound, policy *identity.ChatPolicy) error {
+	sub := identity.ChatPolicy{
+		Channel:        channelName,
+		Address:        m.Address,
+		ParentAddress:  m.ParentAddress,
+		Kind:           identity.ChatKindGroup,
+		Status:         identity.ChatStatusAllowed,
+		Title:          cmp.Or(m.ChatTitle, policy.Title),
+		SenderID:       policy.SenderID,
+		RequireMention: policy.RequireMention,
+	}
+	if err := in.allowlist.PutChat(ctx, sub); err != nil {
+		return err
+	}
+	policy.Address = sub.Address
+	policy.ParentAddress = sub.ParentAddress
+	policy.Title = sub.Title
+	return nil
+}
+
+func shouldSyncRoomTitle(current, incoming string, m channel.Inbound) bool {
+	if incoming == "" || incoming == current {
+		return false
+	}
+	return current == "" || isEmptyRoomUpdate(m)
 }
 
 func isEmptyRoomUpdate(m channel.Inbound) bool {
@@ -358,6 +381,10 @@ func (in *intake) groupInput(channelName string, m channel.Inbound, policy ident
 	if turnUser == "" {
 		turnUser = "participant"
 	}
+	chatTitle := cmp.Or(m.ChatTitle, policy.Title)
+	if policy.Address == m.Address && policy.Title != "" {
+		chatTitle = policy.Title
+	}
 	return inputData{
 		Kind:          kindMessage,
 		Session:       groupSession(channelName, m.Address),
@@ -373,7 +400,7 @@ func (in *intake) groupInput(channelName string, m channel.Inbound, policy ident
 		SenderName:    m.SenderName,
 		ByOwner:       byOwner,
 		Addressed:     m.Addressed,
-		ChatTitle:     cmp.Or(m.ChatTitle, policy.Title),
+		ChatTitle:     chatTitle,
 		ChatContext:   m.ChatContext,
 		GroupPrompt:   policy.Prompt,
 	}
