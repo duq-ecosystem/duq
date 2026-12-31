@@ -61,6 +61,8 @@ type Parts struct {
 	Journal   journal.Journal
 	Identity  identity.Identity
 	Allowlist identity.Allowlist
+	Locations identity.Locations
+	Geocoder  identity.Geocoder
 	// Fits reports whether the context of a request is within what one request of the engine carries: the engine's
 	// own measure, which the context is compacted by.
 	Fits func(engine.Request) bool
@@ -138,6 +140,11 @@ func New(p Parts) (*Agent, error) {
 	} {
 		if part.absent {
 			return nil, fmt.Errorf("agent: no %s", part.name)
+		}
+	}
+	if p.Locations == nil {
+		if locs, ok := p.Identity.(identity.Locations); ok {
+			p.Locations = locs
 		}
 	}
 	compiled := compilePersona(p)
@@ -220,13 +227,13 @@ func (a *Agent) Start(ctx context.Context) error {
 	}
 	a.started = &startedParts{
 		place:   at,
-		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, allowlist: a.parts.Allowlist, defaultChan: a.channels[a.parts.DefaultChannel], speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
+		intake:  &intake{log: a.parts.Log, identity: a.parts.Identity, allowlist: a.parts.Allowlist, locations: a.parts.Locations, geocoder: a.parts.Geocoder, defaultChan: a.channels[a.parts.DefaultChannel], speech: a.parts.Speech, commands: a.commands, place: at, ledger: a.ledger},
 		greeter: &greeter{version: a.parts.Version, place: at, ledger: a.ledger},
 		turns: &turns{
 			log: a.parts.Log, engine: a.parts.Engine, compactEngine: cmp.Or(a.parts.CompactEngine, a.parts.Engine),
 			engineDown: a.parts.EngineDown, fits: a.parts.Fits, compactWatermark: a.parts.CompactWatermark, keepTurns: a.parts.KeepTurns,
 			channels: a.channels, commands: a.commands, ledger: a.ledger, approvals: ap, place: at, allowlist: a.parts.Allowlist,
-			speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
+			locations: a.parts.Locations, speech: a.parts.Speech, onApprovalDone: a.parts.OnApprovalDone, chatTools: slices.Clone(a.parts.ChatTools),
 			startTurn: a.parts.StartTurn, tagCompaction: a.parts.TagCompaction,
 			tools: func(record func(approval.Pending)) tools.Provider {
 				return a.parts.Tools(a.parts.Gate.ForTurn(record))

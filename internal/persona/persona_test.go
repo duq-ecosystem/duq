@@ -187,6 +187,8 @@ func TestPipelineCompiledAgentPersonaDocumentsObservationProtocolWithinMaxAgentB
 		"[session: ...]",
 		"[unaddressed]",
 		"manage_chats",
+		"[owner location: ...]",
+		"owner_location",
 		marks.Silence,
 	} {
 		if !strings.Contains(protocol, want) {

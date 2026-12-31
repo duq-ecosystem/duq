@@ -22,6 +22,7 @@ type Identity struct {
 	others      []identity.Account
 	languages   map[string]string
 	voiceprints map[string][]byte
+	locations   map[string]identity.Location
 	chats       map[chatKey]identity.ChatPolicy
 }
 
@@ -32,6 +33,7 @@ func New() *Identity {
 	return &Identity{
 		languages:   map[string]string{},
 		voiceprints: map[string][]byte{},
+		locations:   map[string]identity.Location{},
 		chats:       map[chatKey]identity.ChatPolicy{},
 	}
 }

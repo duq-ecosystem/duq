@@ -26,6 +26,22 @@ func TestTheAllowlistInPostgresKeepsTheContract(t *testing.T) {
 	})
 }
 
+func TestTheLocationsInPostgresKeepsTheContract(t *testing.T) {
+	t.Parallel()
+	identitytest.LocationsContract(t, func(t *testing.T) (identity.Locations, string) {
+		t.Helper()
+		store := identitypg.New(migratedPool(t))
+		if err := store.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		owner, _, ok, err := store.Owner(t.Context())
+		if err != nil || !ok {
+			t.Fatalf("Owner() = (%+v, %v, %v)", owner, ok, err)
+		}
+		return store, owner.ID
+	})
+}
+
 // Pipeline: The database refuses a second owner.
 func TestTheDatabaseRefusesASecondOwner(t *testing.T) {
 	t.Parallel()

@@ -94,7 +94,7 @@ func isForumServiceMessage(m *telego.Message) bool {
 func (c *Channel) Receive(ctx context.Context, accept func(context.Context, channel.Inbound) error) error {
 	offset := 0
 	for ctx.Err() == nil {
-		updates, err := c.poll(ctx, offset, "message", "callback_query", "message_reaction", "my_chat_member")
+		updates, err := c.poll(ctx, offset, "message", "edited_message", "callback_query", "message_reaction", "my_chat_member")
 		if err != nil {
 			return err
 		}
@@ -108,8 +108,8 @@ func (c *Channel) Receive(ctx context.Context, accept func(context.Context, chan
 	return ctx.Err()
 }
 
-// take acts on one update: membership updates, callback queries, reactions, or messages in private/group/supergroup
-// chats go to accept, and every other update is ignored.
+// take acts on one update: membership updates, callback queries, reactions, edited live-location fixes, or messages in
+// private/group/supergroup chats go to accept, and every other update is ignored.
 func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context.Context, channel.Inbound) error) error {
 	if mc := u.MyChatMember; mc != nil {
 		return c.takeMyChatMember(ctx, u.UpdateID, mc, accept)
@@ -120,7 +120,29 @@ func (c *Channel) take(ctx context.Context, u telego.Update, accept func(context
 	if mr := u.MessageReaction; mr != nil {
 		return c.takeReaction(ctx, u.UpdateID, mr, accept)
 	}
+	if em := u.EditedMessage; em != nil {
+		return c.takeEditedLocation(ctx, u.UpdateID, em, accept)
+	}
 	return c.takeMessage(ctx, u.UpdateID, u.Message, accept)
+}
+
+func (c *Channel) takeEditedLocation(ctx context.Context, updateID int, m *telego.Message, accept func(context.Context, channel.Inbound) error) error {
+	if m == nil || m.From == nil || m.From.IsBot || (m.Location == nil && m.Venue == nil) {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	kind := chatKind(m.Chat.Type)
+	if kind == "" {
+		c.log.Info("update ignored", "update_id", updateID)
+		return nil
+	}
+	in := c.inboundMessage(ctx, m, kind)
+	in.ID = fmt.Sprintf("%d/%d/live:%d", m.Chat.ID, m.MessageID, updateID)
+	if in.Location != nil {
+		in.Location.Live = true
+		in.Location.LiveEdit = true
+	}
+	return accept(ctx, in)
 }
 
 func (c *Channel) takeMessage(ctx context.Context, updateID int, m *telego.Message, accept func(context.Context, channel.Inbound) error) error {
@@ -186,7 +208,32 @@ func (c *Channel) inboundMessage(ctx context.Context, m *telego.Message, kind st
 		ChatContext:   chatContext,
 		Addressed:     kind == "private" || cmdAddressed || isMentionedOrRepliedToBot(m, botID, botUsername),
 		BotAdmin:      botAdmin,
+		Location:      extractLocationInfo(m),
 	}
+}
+
+func extractLocationInfo(m *telego.Message) *channel.LocationInfo {
+	if m == nil {
+		return nil
+	}
+	if m.Venue != nil {
+		return &channel.LocationInfo{
+			Latitude:       m.Venue.Location.Latitude,
+			Longitude:      m.Venue.Location.Longitude,
+			AccuracyMeters: m.Venue.Location.HorizontalAccuracy,
+			Title:          m.Venue.Title,
+			Address:        m.Venue.Address,
+		}
+	}
+	if m.Location != nil {
+		return &channel.LocationInfo{
+			Latitude:       m.Location.Latitude,
+			Longitude:      m.Location.Longitude,
+			AccuracyMeters: m.Location.HorizontalAccuracy,
+			Live:           m.Location.LivePeriod > 0,
+		}
+	}
+	return nil
 }
 
 func (c *Channel) takeReaction(ctx context.Context, updateID int, mr *telego.MessageReactionUpdated, accept func(context.Context, channel.Inbound) error) error {
