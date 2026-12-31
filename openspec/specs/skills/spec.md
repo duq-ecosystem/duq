@@ -20,10 +20,10 @@ Declarative procedural skills in the Agent Skills format (`SKILL.md` YAML frontm
 - **THEN** `Save` (create and upsert preserving `CreatedAt`), `Get`, `List` (sorted by `name`), and `Delete` satisfy all persistence, validation, and `ErrNotFound` invariants
 
 ### Requirement: Static core skill tools and session tool contour
-`internal/skills/tools` SHALL provide four tools (`skill_save` and `skill_delete` with `Consequences: true` and validating `Card` (`A-12`); `skill_list` and `skill_read` with `Consequences: false`) with 100% static `Description` and `InputSchema` (`Solve -> Verify -> Distill`). Owner-initiated turns across all sessions (including `ByOwner` messages and `kindTrigger` turns in group sessions) SHALL expose all four via `Gate`; non-owner turns SHALL expose none.
+`internal/skills/tools` SHALL provide four tools via `Tools(store)` (`skill_save` and `skill_delete` with `Consequences: true` and validating `Card` (`A-12`); `skill_list` and `skill_read` with `Consequences: false`) with 100% static `Description` and `InputSchema` (`Solve -> Verify -> Distill`). Owner-initiated turns across all sessions (including `ByOwner` messages and `kindTrigger` turns in group sessions) SHALL expose all four via `Gate`; non-owner turns SHALL expose none.
 
 #### Scenario: Pipeline: Static core skill tools preserve descriptions and manage skills end to end
-- **GIVEN** `skillstools.Tools` and `skillstools.ReadOnlyTools` over a `skills.Store`
+- **GIVEN** `skillstools.Tools` over a `skills.Store`
 - **WHEN** `skill_save`, `skill_list`, `skill_read` (both `SKILL.md` and a `references/` file), and `skill_delete` validate cards and execute
 - **THEN** `skill_save` and `skill_delete` declare `Consequences == true` with `Card` callbacks that pre-validate and freeze canonical arguments (refusing invalid payloads before showing a card, and refusing non-existent skills in `skill_delete.Card` while propagating unexpected store errors), `skill_list` and `skill_read` declare `Consequences == false`, and every tool keeps byte-identical `Description` and `InputSchema` before and after mutations
 
