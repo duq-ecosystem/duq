@@ -269,14 +269,24 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	}
 	desk.mu.Unlock()
 
-	// 5b. Incoming ringing reveals a hidden-to-tray HUD.
+	// 5b. Incoming ringing reveals a hidden-to-tray HUD AND re-asserts SetVisible(true)
+	// even when s.view.Visible is already true or s.view.Phase is already "ringing".
 	srv.ApplyAction("hide")
-	srv.Publish(HudUpdate{Phase: "ringing", StatusText: "Входящий звонок"})
 	desk.mu.Lock()
-	ringVis := desk.visible[len(desk.visible)-1]
+	visBeforeRing := len(desk.visible)
 	desk.mu.Unlock()
-	if !ringVis {
-		t.Fatalf("expected ringing Publish to call SetVisible(true) when hidden")
+	srv.Publish(HudUpdate{Phase: "ringing", StatusText: "Входящий звонок"})
+	srv.Publish(HudUpdate{Phase: "ringing", StatusText: "Повторный звонок"})
+	desk.mu.Lock()
+	visAfterRing := slices.Clone(desk.visible[visBeforeRing:])
+	desk.mu.Unlock()
+	if !slices.Equal(visAfterRing, []bool{true, true}) {
+		t.Fatalf("expected every ringing Publish to call SetVisible(true), got %v", visAfterRing)
+	}
+	cssRec := httptest.NewRecorder()
+	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/styles.css", nil))
+	if cssRec.Code != http.StatusOK || !strings.Contains(cssRec.Body.String(), "ringGlow") || !strings.Contains(cssRec.Body.String(), "ringWiggle") {
+		t.Fatalf("GET /styles.css missing ringing animations: code=%d", cssRec.Code)
 	}
 
 	// 6. History proxy to ClientService/ListActivity.

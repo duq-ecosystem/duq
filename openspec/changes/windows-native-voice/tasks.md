@@ -12,6 +12,10 @@
 
 - [x] 3.1 Update `windowsInstallScriptTemplate` in `internal/nodes/manager/script.go` (and `manager_test.go`) to extract `wake` models from `voice-assets.tar.gz`, download and SHA-256-verify `onnxruntime.dll` (`Microsoft.ML.OnnxRuntime/1.20.1`) and `opus.dll` (`DSharpPlus.Natives.Opus/1.6.1.34`), and write `DUQ_NODE_WAKE_DIR`, `DUQ_NODE_WAKE_THRESHOLD=0.5`, and `DUQ_NODE_ONNX_LIB`.
 - [x] 3.2 Add comprehensive unit tests (`internal/node/voice/windows_abi_test.go`) covering all `Pipeline:` scenarios, error paths, vtable offsets, and cross-OS builds/linters (`openspec validate --all --strict`, `go test -race`, `GOOS=windows GOARCH=amd64 go build` & `golangci-lint`).
+- [x] 3.3 Implement stutter-free rolling double-talk barge-in (`verify_barge_in`, 2.0 s rolling `_speech_pcm`, `_utt_barge_verified`, zero `CONTROL_HOLD`/`CONTROL_RESUME`) and `HUD_PHASE_THINKING` / pre-playback `_utt_pcm` protection in `voice/src/duq_voice/{speaker,__main__,grpc_server,session}.py`.
+- [x] 3.4 Implement desktop two-tone incoming call ringtone in `playLoop` (`pkg/node/ringtone.go`, `pkg/node/voice.go`), `s.ringing` wake/expiry protection, `HudServer.Publish` ringing reveal (`internal/node/host/hud.go`), and Duck HUD ringing glow/pulse CSS (`internal/node/host/ui/styles.css`).
+- [x] 3.5 Suppress post-`end_call` uninvited voice speech and `"Working…"` lease reopen in `internal/voice/brain/brain.go`.
+- [x] 3.6 Expose node-authenticated `GET /node-voice-assets.tar.gz` (`cmd/duq/{core,node_install}.go`), implement pure-Go `EnsureWindowsVoiceAssets` (`internal/node/voice/bootstrap.go`), and wire `openNodeVoice` auto-bootstrap on `windows/amd64` (`cmd/duq-node/{node,outside}.go`).
 
 ## Production verification
 

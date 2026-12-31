@@ -357,3 +357,35 @@ def test_sherpa_speaker_verifier_near_field_windowing(
     extracted = SherpaSpeakerVerifier._extract_near_field(boundary_near)
     assert extracted is not None
     assert extracted.size == 25 * 320
+
+    # 6. Double-talk verify_barge_in uses max(0.14, threshold - 0.10) (= 0.15 at 0.25):
+    # - Short probe (< 16000 bytes) returns (False, 0.0) when owner is enrolled
+    assert verifier.verify_barge_in(b"\x01\x00" * 7999) == (False, 0.0)
+    # - Zero-norm probe returns (False, 0.0) when owner is enrolled
+    assert verifier.verify_barge_in(struct.pack("<8000h", *([0] * 8000))) == (False, 0.0)
+    # - Double-talk AEC score 0.17 (< 0.25 half-duplex, >= 0.15 barge-in) succeeds!
+    assert verifier.verify(mixed_zero_near)[0] is False
+    matched_barge, score_barge = verifier.verify_barge_in(mixed_zero_near)
+    assert matched_barge is True
+    assert abs(score_barge - 0.17) < 1e-5
+    # - Pure foreign score 0.05 (< 0.15) is still rejected
+    matched_foreign_barge, score_foreign_barge = verifier.verify_barge_in(foreign_varying_pcm)
+    assert matched_foreign_barge is False
+    assert abs(score_foreign_barge - 0.05) < 1e-5
+    # - Lower threshold floors barge_threshold at 0.14 (0.20 - 0.10 = 0.10 -> 0.14)
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.20)
+    assert verifier.verify_barge_in(mixed_zero_near)[0] is True
+    assert verifier.verify_barge_in(foreign_varying_pcm)[0] is False
+    # - Near-field fallback inside verify_barge_in lifts mixed buffer when threshold=0.35 -> 0.25
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.35)
+    matched_nf_barge, score_nf_barge = verifier.verify_barge_in(mixed_pcm)
+    assert matched_nf_barge is True
+    assert abs(score_nf_barge - 1.0) < 1e-5
+    # - Adapted embedding also participates in verify_barge_in
+    verifier._adapted = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    matched_ad_barge, score_ad_barge = verifier.verify_barge_in(foreign_varying_pcm)
+    assert matched_ad_barge is True
+    assert score_ad_barge > 0.99
+    # - No owner enrolled -> (True, 1.0)
+    verifier.set_owner_embedding([])
+    assert verifier.verify_barge_in(foreign_varying_pcm) == (True, 1.0)

@@ -439,6 +439,28 @@ func serveVoiceAssets(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.
 	}
 }
 
+func nodeVoiceAssetsHandler(db database, writeVoice func(io.Writer) error) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		nodeAuth, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "node ")
+		if !ok || validateNodeAuth(r.Context(), db, nodeAuth) != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if writeVoice == nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/gzip")
+		if err := writeVoice(w); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	})
+}
+
 func serveNodeClaim(w http.ResponseWriter, r *http.Request, mgr *nodesmanager.Manager, token string) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

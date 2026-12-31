@@ -107,17 +107,12 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 		return err
 	}
 	host.CleanOldExecutable(self)
-	var voiceCfg *node.Voice
-	if cfg.WakeDir != "" {
-		var closeVoice func() error
-		voiceCfg, closeVoice, err = nodevoice.Open(ctx, nodevoice.Config{
-			WakeDir:       cfg.WakeDir,
-			WakeThreshold: cfg.WakeThreshold,
-			OnnxLib:       cfg.OnnxLib,
-		})
-		if err != nil {
-			return err
-		}
+	log := slog.New(slog.NewJSONHandler(p.out, nil))
+	voiceCfg, closeVoice, err := openNodeVoice(ctx, runtime.GOOS, runtime.GOARCH, cfg, env, p.open, log)
+	if err != nil {
+		return err
+	}
+	if closeVoice != nil {
 		defer func() { err = errors.Join(err, closeVoice()) }()
 	}
 	vc := node.NewVoiceController()
@@ -135,12 +130,68 @@ func (p program) nodeWithEnv(ctx context.Context, executable string, env func(st
 	return node.Run(ctx, conn, node.Node{
 		Name: cfg.Name, Title: strings.TrimSpace(cfg.Title), Revision: p.revision,
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Log:               slog.New(slog.NewJSONHandler(p.out, nil)),
+		Log:               log,
 		TellReady:         host.Readiness(cfg.NotifySocket).Ready,
 		ReplaceExecutable: host.ReplaceExecutable(self), ReleaseKey: release.Key(), Voice: voiceCfg,
 		VoiceControl: vc, OnHud: onHud, Files: hostFileStore{}, Direct: hostDirectTransfer{}, Actions: hostActionRunner{},
 		Browser: browser, Screen: screen,
 	}, cfg.Key)
+}
+
+func openNodeVoice(
+	ctx context.Context,
+	goos, goarch string,
+	cfg config,
+	env func(string) (string, bool),
+	open outside,
+	log *slog.Logger,
+) (*node.Voice, func() error, error) {
+	opener := open.openVoice
+	if opener == nil {
+		opener = nodevoice.Open
+	}
+	wakeDir := strings.TrimSpace(cfg.WakeDir)
+	if strings.EqualFold(wakeDir, "off") {
+		return nil, nil, nil
+	}
+	if wakeDir != "" {
+		return opener(ctx, nodevoice.Config{
+			WakeDir:       wakeDir,
+			WakeThreshold: cfg.WakeThreshold,
+			OnnxLib:       cfg.OnnxLib,
+		})
+	}
+	if goos != "windows" || goarch != "amd64" || open.transport == nil {
+		return nil, nil, nil
+	}
+	bootstrap := open.bootstrapWindowsVoice
+	if bootstrap == nil {
+		bootstrap = nodevoice.EnsureWindowsVoiceAssets
+	}
+	vcfg, err := bootstrap(ctx, nodevoice.BootstrapOptions{
+		Env:           env,
+		ClientOrigin:  strings.TrimSpace(cfg.ClientOrigin),
+		CoreAddr:      strings.TrimSpace(cfg.CoreAddr),
+		NodeID:        strings.TrimSpace(cfg.ID),
+		NodeName:      cfg.Name.String(),
+		NodeKey:       cfg.Key.Text(),
+		WakeThreshold: cfg.WakeThreshold,
+		Transport:     open.transport,
+	})
+	if err != nil {
+		if log != nil {
+			log.Warn("windows voice auto-bootstrap skipped", "error", err)
+		}
+		return nil, nil, nil
+	}
+	v, closeVoice, err := opener(ctx, vcfg)
+	if err != nil {
+		if log != nil {
+			log.Warn("windows voice auto-bootstrap skipped", "error", err)
+		}
+		return nil, nil, nil
+	}
+	return v, closeVoice, nil
 }
 
 func parseOptionalHeadless(raw string) (val, ok bool, err error) {

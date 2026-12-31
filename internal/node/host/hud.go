@@ -295,7 +295,7 @@ func (s *HudServer) applyVoiceUpdateLocked(up HudUpdate) bool {
 		}
 	}
 	s.applyTextUpdateLocked(up)
-	if up.Phase == "ringing" && !s.view.Visible {
+	if up.Phase == "ringing" {
 		s.view.Visible = true
 		return true
 	}

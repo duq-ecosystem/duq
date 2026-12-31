@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -2476,4 +2477,254 @@ func TestVoiceListeningCapWithoutConfirmation(t *testing.T) {
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run() error = %v", err)
 	}
+}
+
+// Pipeline: Desktop node plays two-tone ringtone in playLoop, shields ringing from wake-word and expiry, and reveals HUD
+func TestPipelineDesktopNodeRingtoneAndRingingShield(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		key, err := nodes.ParseKey(alphaKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := secretstest.New()
+		if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+			t.Fatal(err)
+		}
+		p7 := newFakeP7()
+		p7Srv := grpc.NewServer()
+		voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+		p7Lis := bufconn.Listen(1 << 20)
+		go func() {
+			if srvErr := p7Srv.Serve(p7Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+				t.Error(srvErr)
+			}
+		}()
+		defer p7Srv.Stop()
+
+		p7Conn, err := grpc.NewClient("passthrough:///p7-desk-ring",
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+			grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := p7Conn.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		}()
+
+		l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+		p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+		desc, impl := l.Service()
+		p1.RegisterService(desc, impl)
+		nodev1.RegisterNodeVoiceServiceServer(p1, l)
+		p1Lis := bufconn.Listen(1 << 20)
+		go func() {
+			if srvErr := p1.Serve(p1Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+				t.Error(srvErr)
+			}
+		}()
+		defer p1.Stop()
+
+		p1Conn, err := grpc.NewClient("passthrough:///core-desk-ring",
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+			grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if closeErr := p1Conn.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		}()
+
+		var nowMu sync.Mutex
+		curTime := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		curNow := func() time.Time {
+			nowMu.Lock()
+			defer nowMu.Unlock()
+			return curTime
+		}
+
+		rec := newFakeRecorder()
+		player := newFakePlayer()
+		wake := &fakeWake{fed: make(chan struct{}, 16)}
+		ctrl := node.NewVoiceController()
+		hudCh := make(chan node.HudSnapshot, 64)
+
+		alpha, err := nodes.ParseName("alpha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		runDone := make(chan error, 1)
+		voiceCfg := &node.Voice{
+			Recorder: rec,
+			Player:   player,
+			Codec:    fakeCodec{},
+			Wake:     wake,
+			Now:      curNow,
+		}
+		go func() {
+			runDone <- node.Run(ctx, p1Conn, node.Node{
+				Name:         node.FromNodesName(alpha),
+				Revision:     "R-desk-ring",
+				Log:          slog.New(slog.DiscardHandler),
+				TellReady:    func(context.Context) error { return nil },
+				VoiceControl: ctrl,
+				OnHud: func(snap node.HudSnapshot) {
+					select {
+					case hudCh <- snap:
+					default:
+					}
+				},
+				Voice: voiceCfg,
+			}, node.FromNodesKey(key))
+		}()
+
+		<-p7.gotUp
+		<-rec.started
+
+		// 1. Open a streaming window first, then advance past 15s AND ring with CONTROL_RING:
+		// CONTROL_RING clears s.streaming/s.activeUntil so captured mic frames while ringing
+		// neither call Wake.Feed (even with wake.score = 0.99!) nor clearCallAndIdle()!
+		ctrl.TriggerListen()
+		nowMu.Lock()
+		curTime = curTime.Add(20 * time.Second)
+		nowMu.Unlock()
+
+		for len(hudCh) > 0 {
+			<-hudCh
+		}
+		p7.downCh <- &voicev1.AudioDown{
+			Node:    "alpha",
+			Epoch:   1,
+			Control: voicev1.Control_CONTROL_RING,
+			Hud: &voicev1.HudState{
+				Phase:      voicev1.HudPhase_HUD_PHASE_RINGING,
+				StatusText: "Incoming call from Duq",
+			},
+		}
+		for {
+			snap := <-hudCh
+			if snap.Phase == node.HudRinging {
+				break
+			}
+		}
+
+		// Wait for full 18-frame chime burst (8 A5 + 2 silence + 8 C#6) and verify waveform properties.
+		for range 18 {
+			<-player.played
+		}
+		player.mu.Lock()
+		if len(player.written) < 18 {
+			player.mu.Unlock()
+			t.Fatalf("written frames = %d, want >= 18", len(player.written))
+		}
+		tone1Frame := bytes.Clone(player.written[4])
+		silenceFrame := bytes.Clone(player.written[8])
+		tone2Frame := bytes.Clone(player.written[14])
+		player.mu.Unlock()
+
+		if len(tone1Frame) != 640 || len(silenceFrame) != 640 || len(tone2Frame) != 640 {
+			t.Fatalf("unexpected chime frame sizes: %d, %d, %d", len(tone1Frame), len(silenceFrame), len(tone2Frame))
+		}
+		if !bytes.Equal(silenceFrame, make([]byte, 640)) {
+			t.Fatal("expected frames 8..9 between A5 and C#6 to be pure silence")
+		}
+		if bytes.Equal(tone1Frame, silenceFrame) || bytes.Equal(tone2Frame, silenceFrame) || bytes.Equal(tone1Frame, tone2Frame) {
+			t.Fatal("expected distinct non-silent A5 and C#6 chime tones")
+		}
+
+		// Feed mic frames with high wake score while ringing: Wake.Feed must NOT run and no HudIdle emitted!
+		wake.mu.Lock()
+		wake.calls = 0
+		wake.score = 0.99
+		wake.mu.Unlock()
+		pcm := bytes.Repeat([]byte{9}, 640)
+		rec.frames <- pcm
+		rec.frames <- pcm
+
+		// Advance past 2.6s RingChimeInterval inside synctest bubble -> second chime burst plays!
+		<-player.played
+		wake.mu.Lock()
+		wakeCallsDuringRing := wake.calls
+		wake.mu.Unlock()
+		if wakeCallsDuringRing != 0 {
+			t.Fatalf("Wake.Feed called %d times while ringing, want 0", wakeCallsDuringRing)
+		}
+		for len(hudCh) > 0 {
+			if snap := <-hudCh; snap.Phase == node.HudIdle {
+				t.Fatalf("unexpected HudIdle while ringing: %+v", snap)
+			}
+		}
+
+		// 2. Muting while ringing flushes Player immediately and pauses chime; unmuting resumes chime.
+		for len(player.flushed) > 0 {
+			<-player.flushed
+		}
+		ctrl.SetMuted(true)
+		<-player.flushed
+		ctrl.SetMuted(false)
+		<-player.played
+
+		// 3. AcceptCall flushes Player immediately and sends CallAccepted=true.
+		for len(player.flushed) > 0 {
+			<-player.flushed
+		}
+		ctrl.AcceptCall()
+		<-player.flushed
+		var sawAccepted bool
+		for !sawAccepted {
+			if (<-p7.gotUp).GetCallAccepted() {
+				sawAccepted = true
+			}
+		}
+
+		// 4. Ring again, then StopListen while ringing flushes Player and sends HangUp=true.
+		p7.downCh <- &voicev1.AudioDown{
+			Node:    "alpha",
+			Epoch:   2,
+			Control: voicev1.Control_CONTROL_RING,
+			Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING},
+		}
+		<-player.played
+		for len(player.flushed) > 0 {
+			<-player.flushed
+		}
+		ctrl.StopListen()
+		<-player.flushed
+		var sawHangUp bool
+		for !sawHangUp {
+			if (<-p7.gotUp).GetHangUp() {
+				sawHangUp = true
+			}
+		}
+
+		// 5. Ring again, then server timeout CONTROL_STOP_MIC flushes Player immediately.
+		p7.downCh <- &voicev1.AudioDown{
+			Node:    "alpha",
+			Epoch:   3,
+			Control: voicev1.Control_CONTROL_RING,
+			Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING},
+		}
+		<-player.played
+		for len(player.flushed) > 0 {
+			<-player.flushed
+		}
+		p7.downCh <- &voicev1.AudioDown{
+			Node:    "alpha",
+			Epoch:   3,
+			Control: voicev1.Control_CONTROL_STOP_MIC,
+			Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_IDLE},
+		}
+		<-player.flushed
+
+		cancel()
+		if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run() error = %v", err)
+		}
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/duq-ecosystem/duq/internal/node/host"
+	nodevoice "github.com/duq-ecosystem/duq/internal/node/voice"
 	"github.com/duq-ecosystem/duq/pkg/node"
 	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
@@ -323,5 +325,123 @@ func TestProgramNodeStartsHudAndDefaultOutside(t *testing.T) {
 	badEnv["DUQ_NODE_BROWSER_HEADLESS"] = "not-a-bool"
 	if badCode, stderr := runNode(t, "rev", badEnv); badCode != 1 || !strings.Contains(stderr, "DUQ_NODE_BROWSER_HEADLESS") {
 		t.Fatalf("invalid DUQ_NODE_BROWSER_HEADLESS = (%d, %q), want 1 naming DUQ_NODE_BROWSER_HEADLESS", badCode, stderr)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestOpenNodeVoiceLinuxAndWindowsAutoBootstrap(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	name, err := node.ParseName("pc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := node.ParseKey(strings.Repeat("c3", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logBuf, nil))
+	fakeVoice := &node.Voice{}
+
+	// 1. Explicit WakeDir="off" disables voice even on Windows.
+	errUnexpectedTrip := errors.New("unexpected roundtrip")
+	v, cl, err := openNodeVoice(ctx, "windows", "amd64", config{Name: name, Key: key, WakeDir: " OFF "}, nil, outside{
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			t.Error("unexpected network call when WakeDir=off")
+			return nil, errUnexpectedTrip
+		}),
+	}, log)
+	if err != nil || v != nil || cl != nil {
+		t.Fatalf("WakeDir=off -> (%v, %v, %v), want nil", v, cl != nil, err)
+	}
+
+	// 2. Linux or non-amd64 Windows without WakeDir returns nil without auto-bootstrapping.
+	for _, target := range [][2]string{{"linux", "amd64"}, {"windows", "arm64"}} {
+		v, cl, err = openNodeVoice(ctx, target[0], target[1], config{Name: name, Key: key}, nil, outside{
+			transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				t.Errorf("unexpected network call on %s/%s", target[0], target[1])
+				return nil, errUnexpectedTrip
+			}),
+		}, log)
+		if err != nil || v != nil || cl != nil {
+			t.Fatalf("%s/%s empty WakeDir -> (%v, %v, %v), want nil", target[0], target[1], v, cl != nil, err)
+		}
+	}
+
+	// 3. Explicit WakeDir preserves fail-fast error propagation.
+	wantErr := errors.New("explicit wake failure")
+	_, _, err = openNodeVoice(ctx, "windows", "amd64", config{Name: name, Key: key, WakeDir: "/custom/wake"}, nil, outside{
+		openVoice: func(context.Context, nodevoice.Config) (*node.Voice, func() error, error) {
+			return nil, nil, wantErr
+		},
+	}, log)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("explicit WakeDir err = %v, want %v", err, wantErr)
+	}
+
+	// 4. Windows amd64 without WakeDir: bootstrap error logs warning and returns (nil, nil, nil) so node still connects.
+	v, cl, err = openNodeVoice(ctx, "windows", "amd64", config{
+		Name:     name,
+		Key:      key,
+		CoreAddr: "duq.example:9090",
+	}, func(string) (string, bool) { return "", false }, outside{
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}),
+	}, log)
+	if err != nil || v != nil || cl != nil || !strings.Contains(logBuf.String(), "windows voice auto-bootstrap skipped") {
+		t.Fatalf("bootstrap skip -> (%v, %v, %v) log=%q", v, cl != nil, err, logBuf.String())
+	}
+
+	// 5. Windows amd64 auto-bootstrap succeeds -> opens voice and returns cleanup; if openVoice fails (headless VM), skips gracefully.
+	var gotOpts nodevoice.BootstrapOptions
+	var gotVoiceCfg nodevoice.Config
+	closed := false
+	v, cl, err = openNodeVoice(ctx, "windows", "amd64", config{
+		ID:            "uuid-pc",
+		Name:          name,
+		Key:           key,
+		ClientOrigin:  "https://duq.example",
+		CoreAddr:      "duq.example:9090",
+		WakeThreshold: 0.55,
+	}, func(string) (string, bool) { return "", false }, outside{
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errUnexpectedTrip }),
+		bootstrapWindowsVoice: func(_ context.Context, opts nodevoice.BootstrapOptions) (nodevoice.Config, error) {
+			gotOpts = opts
+			return nodevoice.Config{WakeDir: `C:\Users\danny\AppData\Local\Duq\voice\wake`, WakeThreshold: opts.WakeThreshold, OnnxLib: `C:\onnxruntime.dll`}, nil
+		},
+		openVoice: func(_ context.Context, vc nodevoice.Config) (*node.Voice, func() error, error) {
+			gotVoiceCfg = vc
+			return fakeVoice, func() error { closed = true; return nil }, nil
+		},
+	}, log)
+	if err != nil || v != fakeVoice || cl == nil {
+		t.Fatalf("windows auto-bootstrap success -> (%v, %v, %v)", v, cl != nil, err)
+	}
+	if gotOpts.NodeID != "uuid-pc" || gotOpts.NodeName != "pc" || gotOpts.ClientOrigin != "https://duq.example" || gotVoiceCfg.WakeThreshold != 0.55 {
+		t.Fatalf("gotOpts=%+v gotVoiceCfg=%+v", gotOpts, gotVoiceCfg)
+	}
+	if err := cl(); err != nil || !closed {
+		t.Fatalf("closeVoice err=%v closed=%v", err, closed)
+	}
+
+	logBuf.Reset()
+	v, cl, err = openNodeVoice(ctx, "windows", "amd64", config{Name: name, Key: key}, nil, outside{
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errUnexpectedTrip }),
+		bootstrapWindowsVoice: func(context.Context, nodevoice.BootstrapOptions) (nodevoice.Config, error) {
+			return nodevoice.Config{WakeDir: `C:\wake`}, nil
+		},
+		openVoice: func(context.Context, nodevoice.Config) (*node.Voice, func() error, error) {
+			return nil, nil, errors.New("no WASAPI endpoint")
+		},
+	}, log)
+	if err != nil || v != nil || cl != nil || !strings.Contains(logBuf.String(), "windows voice auto-bootstrap skipped") {
+		t.Fatalf("openVoice skip -> (%v, %v, %v) log=%q", v, cl != nil, err, logBuf.String())
 	}
 }

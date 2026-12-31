@@ -76,8 +76,15 @@ func (c *VoiceController) SetMuted(muted bool) {
 	}
 	c.muted.Store(muted)
 	c.mu.Lock()
+	s := c.session
 	h := c.onHud
 	c.mu.Unlock()
+	if s != nil {
+		if muted && s.isRinging() {
+			s.reportAudioError("player flush", s.voice.Player.Flush())
+		}
+		s.signalPlay()
+	}
 	if h != nil {
 		h.setMuted(muted)
 	}

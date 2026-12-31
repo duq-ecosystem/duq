@@ -59,6 +59,10 @@ type Voice struct {
 	Now      func() time.Time
 	// OnActive is invoked when an on-demand voice call (Wake == nil) starts or ends.
 	OnActive func(active bool)
+	// RingChimeInterval overrides the pause between incoming desktop ringtone chimes (defaults to 2.6s when <= 0).
+	RingChimeInterval time.Duration
+	// DisableRingtone disables the synthesized desktop incoming call chime when true.
+	DisableRingtone bool
 }
 
 type downFrame struct {
@@ -73,6 +77,7 @@ type voiceSession struct {
 	ctrl              *VoiceController
 	hud               *hudState
 	now               func() time.Time
+	ringChime         func() [][]byte
 	mu                sync.Mutex
 	epoch             uint64
 	hungUpEpoch       uint64
@@ -81,6 +86,8 @@ type voiceSession struct {
 	held              bool
 	streaming         bool
 	ringing           bool
+	ringFrameIdx      int
+	nextRingAt        time.Time
 	listeningExtended bool
 	activeUntil       time.Time
 	callActive        bool
@@ -107,6 +114,7 @@ func newVoiceSession(nodeName string, v *Voice, ctrl *VoiceController, hud *hudS
 		ctrl:          ctrl,
 		hud:           hud,
 		now:           now,
+		ringChime:     sync.OnceValue(ringChimeFrames),
 		epoch:         1,
 		ctrlCh:        make(chan *voicev1.AudioUp, 8),
 		notifyPlay:    make(chan struct{}, 1),
@@ -198,6 +206,8 @@ func (s *voiceSession) resetStreamState() {
 	s.held = false
 	s.streaming = false
 	s.ringing = false
+	s.ringFrameIdx = 0
+	s.nextRingAt = time.Time{}
 	s.listeningExtended = false
 	s.queue = nil
 	s.clearPrerollLocked()
@@ -346,13 +356,19 @@ func (s *voiceSession) applyDownControlLocked(down *voicev1.AudioDown) (bool, *b
 	case voicev1.Control_CONTROL_START_MIC:
 		return false, s.activateLocked()
 	case voicev1.Control_CONTROL_STOP_MIC:
-		return false, s.deactivateLocked()
+		wasRinging := s.ringing
+		return wasRinging, s.deactivateLocked()
 	case voicev1.Control_CONTROL_RING:
 		if down.GetEpoch() > s.epoch {
 			s.epoch = down.GetEpoch()
 		}
 		s.hungUpEpoch = 0
 		s.ringing = true
+		s.streaming = false
+		s.listeningExtended = false
+		s.activeUntil = time.Time{}
+		s.ringFrameIdx = 0
+		s.nextRingAt = time.Time{}
 		return false, nil
 	case voicev1.Control_CONTROL_HOLD:
 		s.held = true
@@ -401,6 +417,8 @@ func (s *voiceSession) extendActiveWindowLocked() {
 func (s *voiceSession) activateLocked() *bool {
 	wasStreaming := s.streaming
 	s.ringing = false
+	s.ringFrameIdx = 0
+	s.nextRingAt = time.Time{}
 	s.listeningExtended = false
 	s.extendActiveWindowLocked()
 	if s.voice.Wake != nil {
@@ -428,6 +446,8 @@ func (s *voiceSession) deactivateLocked() *bool {
 	s.activeUntil = time.Time{}
 	s.streaming = false
 	s.ringing = false
+	s.ringFrameIdx = 0
+	s.nextRingAt = time.Time{}
 	s.listeningExtended = false
 	s.clearPrerollLocked()
 	if s.voice.Wake != nil {
@@ -472,6 +492,19 @@ func (s *voiceSession) isCallActive() bool {
 	return s.callActive
 }
 
+func (s *voiceSession) isRinging() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ringing
+}
+
+func (s *voiceSession) signalPlay() {
+	select {
+	case s.notifyPlay <- struct{}{}:
+	default:
+	}
+}
+
 func (s *voiceSession) endCall() {
 	s.mu.Lock()
 	notifyActive := s.deactivateLocked()
@@ -512,22 +545,83 @@ func (s *voiceSession) playLoop(ctx context.Context, stream grpc.BidiStreamingCl
 		if err := s.flushCtrl(stream); err != nil {
 			return err
 		}
-		f, ok := s.popPlayFrame()
-		if !ok {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case msg := <-s.ctrlCh:
-				if err := s.send(stream, msg); err != nil {
-					return err
-				}
-			case <-s.notifyPlay:
+		if f, ok := s.popPlayFrame(); ok {
+			if err := s.playOneFrame(ctx, stream, f); err != nil {
+				return err
 			}
 			continue
 		}
-		if err := s.playOneFrame(ctx, stream, f); err != nil {
+		pcm, wait, ringing := s.nextRingAction()
+		if len(pcm) > 0 {
+			if err := s.voice.Player.WritePCM(ctx, pcm); err != nil {
+				if ctx.Err() == nil {
+					s.reportAudioError("player write", err)
+				}
+				return err
+			}
+			continue
+		}
+		if err := s.waitPlayEvent(ctx, stream, wait, ringing); err != nil {
 			return err
 		}
+	}
+}
+
+func (s *voiceSession) shouldPlayRingtoneLocked() bool {
+	return s.ringing && s.voice.Wake != nil && !s.voice.DisableRingtone && !s.ctrl.Muted()
+}
+
+func (s *voiceSession) nextRingAction() ([]byte, time.Duration, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.shouldPlayRingtoneLocked() {
+		return nil, 0, false
+	}
+	now := time.Now()
+	if !s.nextRingAt.IsZero() && now.Before(s.nextRingAt) {
+		return nil, s.nextRingAt.Sub(now), true
+	}
+	frames := s.ringChime()
+	idx := s.ringFrameIdx
+	if idx < 0 || idx >= len(frames) {
+		idx = 0
+	}
+	pcm := frames[idx]
+	if idx+1 < len(frames) {
+		s.ringFrameIdx = idx + 1
+		s.nextRingAt = now.Add(ringFrameInterval)
+	} else {
+		s.ringFrameIdx = 0
+		interval := s.voice.RingChimeInterval
+		if interval <= 0 {
+			interval = defaultRingChimeInterval
+		}
+		s.nextRingAt = now.Add(interval)
+	}
+	return pcm, 0, true
+}
+
+func (s *voiceSession) waitPlayEvent(
+	ctx context.Context,
+	stream grpc.BidiStreamingClient[voicev1.AudioUp, voicev1.AudioDown],
+	wait time.Duration,
+	timed bool,
+) error {
+	var timerCh <-chan struct{}
+	if timed {
+		timerCtx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		timerCh = timerCtx.Done()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case msg := <-s.ctrlCh:
+		return s.send(stream, msg)
+	case <-s.notifyPlay:
+		return nil
+	case <-timerCh:
+		return ctx.Err()
 	}
 }
 
@@ -749,10 +843,11 @@ func (s *voiceSession) sendFrame(stream grpc.BidiStreamingClient[voicev1.AudioUp
 
 func (s *voiceSession) triggerListen() {
 	s.mu.Lock()
+	wasRinging := s.ringing
 	s.hungUpEpoch = 0
 	notifyActive := s.activateLocked()
 	s.setWindowLocked(s.baseWindowLocked())
-	hadPlayback := len(s.queue) > 0 || s.held
+	hadPlayback := len(s.queue) > 0 || s.held || wasRinging
 	s.queue = nil
 	s.held = false
 	s.mu.Unlock()
@@ -764,12 +859,13 @@ func (s *voiceSession) triggerListen() {
 			}
 		}
 	}
+	s.signalPlay()
 	s.notifyCallState(notifyActive)
 }
 
 func (s *voiceSession) stopListen() {
 	s.mu.Lock()
-	wasActive := s.callActive || s.streaming || len(s.queue) > 0 || s.held
+	wasActive := s.callActive || s.streaming || s.ringing || len(s.queue) > 0 || s.held
 	for _, qf := range s.queue {
 		s.ackDownSeq = max(s.ackDownSeq, qf.seq)
 	}
@@ -791,22 +887,28 @@ func (s *voiceSession) stopListen() {
 			HangUp:     true,
 		})
 	}
+	s.signalPlay()
 	s.notifyCallState(notifyActive)
 }
 
 func (s *voiceSession) acceptCall() {
 	s.mu.Lock()
+	wasRinging := s.ringing
 	s.hungUpEpoch = 0
 	s.ringing = false
 	ep := s.epoch
 	notifyActive := s.activateLocked()
 	s.setWindowLocked(s.baseWindowLocked())
 	s.mu.Unlock()
+	if wasRinging {
+		s.reportAudioError("player flush", s.voice.Player.Flush())
+	}
 	s.enqueueCtrl(&voicev1.AudioUp{
 		Node:         s.nodeName,
 		Epoch:        ep,
 		CallAccepted: true,
 	})
+	s.signalPlay()
 	s.notifyCallState(notifyActive)
 }
 
@@ -829,6 +931,7 @@ func (s *voiceSession) declineCall() {
 		AckDownSeq:   ack,
 		CallDeclined: true,
 	})
+	s.signalPlay()
 	s.notifyCallState(notifyActive)
 }
 
@@ -885,6 +988,11 @@ func (s *voiceSession) processCapturedFrame(pcm []byte) ([][]byte, float32) {
 	}
 	hudPhase := s.currentHudPhase()
 	s.mu.Lock()
+	if s.ringing {
+		s.pushPrerollLocked(pcm)
+		s.mu.Unlock()
+		return nil, 0
+	}
 	active := s.isActiveOrRenewLocked(hudPhase)
 	now := s.now()
 	if active {

@@ -203,3 +203,38 @@ class SherpaSpeakerVerifier:
                     )
                     score = max(score, near_score)
         return score >= threshold, score
+
+    def verify_barge_in(self, pcm_s16le: bytes) -> tuple[bool, float]:
+        with self._lock:
+            owner = self._owner
+            adapted = self._adapted
+            threshold = self._threshold
+        if owner is None:
+            return True, 1.0
+        n = len(pcm_s16le) - (len(pcm_s16le) % 2)
+        if n < self._MIN_PCM_BYTES:
+            return False, 0.0
+        barge_threshold = max(0.14, threshold - 0.10)
+        raw_samples = np.frombuffer(pcm_s16le[:n], dtype=np.int16).astype(np.float32) / 32768.0
+        probe = self._compute_embedding_from_samples(self._trim_silence(raw_samples))
+        if probe is None:
+            return False, 0.0
+        anchor_score = float(np.dot(owner, probe))
+        score = (
+            max(anchor_score, float(np.dot(adapted, probe)))
+            if adapted is not None
+            else anchor_score
+        )
+        if score < barge_threshold:
+            near = self._extract_near_field(raw_samples)
+            if near is not None:
+                near_probe = self._compute_embedding_from_samples(near)
+                if near_probe is not None:
+                    near_anchor = float(np.dot(owner, near_probe))
+                    near_score = (
+                        max(near_anchor, float(np.dot(adapted, near_probe)))
+                        if adapted is not None
+                        else near_anchor
+                    )
+                    score = max(score, near_score)
+        return score >= barge_threshold, score

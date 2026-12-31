@@ -190,6 +190,15 @@ class StreamHub:
                 )
             return
         if conn is None or not cmd.text.strip():
+            if conn is not None and conn.session._thinking:
+                conn.session.clear_thinking()
+                conn.down_queue.put_nowait(
+                    voice_pb2.AudioDown(
+                        node=cmd.node,
+                        epoch=conn.session.epoch,
+                        hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
+                    )
+                )
             self._emit_brain_event(
                 voice_pb2.BrainEvent(
                     turn_id=cmd.turn_id,
@@ -274,6 +283,9 @@ class StreamHub:
             vad=self._vad_factory(),
             turn_detector=self._turn_factory(),
             verify_speaker=self._verify_utterance if self._speaker_verifier is not None else None,
+            verify_barge_speaker=(
+                self._verify_barge_utterance if self._speaker_verifier is not None else None
+            ),
             on_speaker_rejected=on_speaker_rejected,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
             on_user_utterance=on_utterance,
@@ -566,6 +578,18 @@ class StreamHub:
         if not isinstance(verifier, SpeakerVerifier) or not verifier.has_owner():
             return True, 1.0
         return verifier.verify(pcm)
+
+    def _verify_barge_utterance(self, pcm: bytes) -> tuple[bool, float]:
+        from duq_voice.speaker import SpeakerVerifier
+
+        verifier = self._speaker_verifier
+        if not isinstance(verifier, SpeakerVerifier) or not verifier.has_owner():
+            return True, 1.0
+        fn = getattr(verifier, "verify_barge_in", None)
+        if callable(fn):
+            res: tuple[bool, float] = fn(pcm)
+            return res
+        return self._verify_utterance(pcm)
 
     async def extract_voiceprint(
         self, audio: bytes, mime_type: str, node: str

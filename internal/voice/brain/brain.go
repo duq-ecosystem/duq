@@ -62,6 +62,7 @@ type pendingTurn struct {
 	toolParts []dialog.Part
 	committed bool
 	delegated bool
+	endCall   bool
 }
 
 type carryTurn struct {
@@ -161,6 +162,7 @@ type Brain struct {
 	nodeSessions   map[string]warmSession
 	pending        map[string]pendingTurn
 	carry          map[string]carryTurn
+	suppressed     map[string]bool
 	lastActiveNode string
 }
 
@@ -180,6 +182,7 @@ func New(cfg Config) *Brain {
 		nodeSessions:  make(map[string]warmSession),
 		pending:       make(map[string]pendingTurn),
 		carry:         make(map[string]carryTurn),
+		suppressed:    make(map[string]bool),
 	}
 }
 
@@ -287,6 +290,7 @@ func (b *Brain) handleEvent(streamCtx context.Context, ev *voicev1.BrainEvent, s
 		b.mu.Unlock()
 	}
 	if ev.GetUserText() != "" {
+		b.setVoiceSuppressed(ev.GetNode(), false)
 		if b.cfg.OnResume != nil && ev.GetNode() != "" {
 			b.cfg.OnResume(ev.GetNode())
 		}
@@ -295,6 +299,43 @@ func (b *Brain) handleEvent(streamCtx context.Context, ev *voicev1.BrainEvent, s
 	}
 	if ev.GetPlaybackFinished() {
 		b.commitPlayback(streamCtx, ev, sendCmd)
+	}
+}
+
+func (b *Brain) setVoiceSuppressed(node string, suppressed bool) {
+	if node == "" {
+		return
+	}
+	b.mu.Lock()
+	if suppressed {
+		b.suppressed[node] = true
+	} else {
+		delete(b.suppressed, node)
+	}
+	b.mu.Unlock()
+}
+
+func (b *Brain) isVoiceSuppressed(node string) bool {
+	if node == "" {
+		return false
+	}
+	b.mu.Lock()
+	suppressed := b.suppressed[node]
+	b.mu.Unlock()
+	return suppressed
+}
+
+func (b *Brain) completeEndCall(node string) {
+	if node == "" {
+		return
+	}
+	b.mu.Lock()
+	delete(b.nodeSessions, node)
+	delete(b.carry, node)
+	b.suppressed[node] = true
+	b.mu.Unlock()
+	if b.cfg.OnHangUp != nil {
+		b.cfg.OnHangUp(node)
 	}
 }
 
@@ -314,6 +355,7 @@ func (b *Brain) handleHangUp(node string) {
 	delete(b.activeUICount, node)
 	delete(b.nodeSessions, node)
 	delete(b.carry, node)
+	b.suppressed[node] = true
 	for id, pt := range b.pending {
 		if pt.node == node {
 			delete(b.pending, id)
@@ -503,6 +545,7 @@ func (b *Brain) finishSpeculation(
 		toolParts: toolParts,
 		committed: hasDelegated,
 		delegated: hasDelegated,
+		endCall:   endCall,
 	})
 	b.sendBrainCmd(specCtx, sendCmd, &voicev1.BrainCommand{
 		TurnId:  ev.GetTurnId(),
@@ -584,7 +627,7 @@ func (b *Brain) runOneDirectUITask(ctx context.Context, gate *specUIGate, turnID
 	if b.cfg.CommitTalk != nil {
 		b.commitTalkTurn(ctx, callID, node, "[ui_task] "+req.goal, spoken, false, dialog.Usage{}, parts)
 	}
-	if b.cfg.Speech != nil && node != "" {
+	if b.cfg.Speech != nil && node != "" && !b.isVoiceSuppressed(node) {
 		if _, err := b.cfg.Speech.Converse(ctx, node, spoken); err != nil && ctx.Err() == nil && b.cfg.Log != nil {
 			b.cfg.Log.Warn("voice brain ui_task converse failed", "node", node, "error", err)
 		}
@@ -646,6 +689,7 @@ func (b *Brain) enqueueDelegated(ctx context.Context, turnID, node string, reqs 
 
 func (b *Brain) handleSilentReply(ctx context.Context, ev *voicev1.BrainEvent, delegated, endCall bool, sendCmd func(*voicev1.BrainCommand) error) {
 	if endCall {
+		b.completeEndCall(ev.GetNode())
 		b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
 			TurnId:  ev.GetTurnId(),
 			Node:    ev.GetNode(),
@@ -868,6 +912,10 @@ func (b *Brain) commitPlayback(ctx context.Context, ev *voicev1.BrainEvent, send
 		b.commitPlaybackTurn(ctx, ev, pt, node)
 	}
 	b.deletePending(ev.GetTurnId())
+	if pt.endCall && !ev.GetInterrupted() {
+		b.completeEndCall(node)
+		return
+	}
 	if node != "" && (pt.delegated || b.hasActiveNodeTasks(node)) {
 		b.sendBrainCmd(ctx, sendCmd, &voicev1.BrainCommand{
 			Node:       node,
@@ -960,6 +1008,9 @@ func (b *Brain) NotifyApprovalDone(ctx context.Context, tool string, approved bo
 	}
 	b.mu.Lock()
 	node := b.lastActiveNode
+	if node != "" && b.suppressed[node] {
+		node = ""
+	}
 	b.mu.Unlock()
 	if node == "" {
 		return
