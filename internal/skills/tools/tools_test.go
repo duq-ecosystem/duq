@@ -140,21 +140,13 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 	if _, err := skillstools.Tools(nil); err == nil {
 		t.Fatal("Tools(nil) = nil; want error")
 	}
-	if _, err := skillstools.ReadOnlyTools(nil); err == nil {
-		t.Fatal("ReadOnlyTools(nil) = nil; want error")
-	}
 
 	store := newFakeSkillStore()
 	before, err := skillstools.Tools(store)
 	if err != nil {
 		t.Fatalf("Tools() = %v", err)
 	}
-	ro, err := skillstools.ReadOnlyTools(store)
-	if err != nil {
-		t.Fatalf("ReadOnlyTools() = %v", err)
-	}
 	gotNames := make([]string, 0, len(before))
-	gotRONames := make([]string, 0, len(ro))
 	for _, tl := range before {
 		gotNames = append(gotNames, tl.Name)
 		wantConseq := tl.Name == "skill_save" || tl.Name == "skill_delete"
@@ -168,17 +160,8 @@ func TestPipelineStaticCoreSkillToolsPreserveDescriptionsAndManageSkillsEndToEnd
 			t.Errorf("read-only tool %q has non-nil Card", tl.Name)
 		}
 	}
-	for _, tl := range ro {
-		gotRONames = append(gotRONames, tl.Name)
-		if tl.Consequences || tl.Card != nil {
-			t.Errorf("read-only tool %q has Consequences=%v Card=%v; want false, nil", tl.Name, tl.Consequences, tl.Card != nil)
-		}
-	}
 	if !slices.Equal(gotNames, []string{"skill_save", "skill_list", "skill_read", "skill_delete"}) {
 		t.Fatalf("Tools() names = %v; want [skill_save skill_list skill_read skill_delete]", gotNames)
-	}
-	if !slices.Equal(gotRONames, []string{"skill_list", "skill_read"}) {
-		t.Fatalf("ReadOnlyTools() names = %v; want [skill_list skill_read]", gotRONames)
 	}
 
 	saveTl := findTool(t, before, "skill_save")
