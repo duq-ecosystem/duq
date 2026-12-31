@@ -543,6 +543,15 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 	s->gtk_window_set_default_size(win, 380, 58);
 	s->cur_h = 58;
 	s->gtk_widget_set_app_paintable(win, 1);
+	if (s->gtk_css_provider_new && s->gtk_css_provider_load_from_data && s->gtk_widget_get_style_context && s->gtk_style_context_add_provider) {
+		static const char* win_css = "window, window.background, .background { background-color: transparent; background-image: none; border: none; box-shadow: none; }";
+		void* wcss = s->gtk_css_provider_new();
+		if (wcss) {
+			s->gtk_css_provider_load_from_data(wcss, win_css, -1, NULL);
+			void* wctx = s->gtk_widget_get_style_context(win);
+			if (wctx) s->gtk_style_context_add_provider(wctx, wcss, 800);
+		}
+	}
 
 	void* scr = s->gtk_widget_get_screen(win);
 	if (scr) {

@@ -32,7 +32,7 @@ On `windows/amd64` (`CGO_ENABLED=0`), `internal/node/voice.Open` SHALL wire Win3
 - **THEN** `/node-voice-assets.tar.gz` rejects unauthenticated/non-GET requests and streams gzip tar assets to authenticated nodes, `EnsureWindowsVoiceAssets` skips network I/O when valid models and SHA-256-matching DLLs exist or atomically extracts `wake/*.onnx` and verified NuGet DLLs when missing, and `openNodeVoice` wires `node.Voice` on `windows/amd64` without failing node startup on bootstrap errors
 
 ### Requirement: Rolling-window double-talk barge-in without playback holds and protected Thinking HUD
-`BareVoiceSession` SHALL play TTS without `CONTROL_HOLD` or `CONTROL_RESUME` pauses, clear uncommitted `_utt_pcm` at `play_text` start, evaluate barge-in over a 2.0 s rolling `_speech_pcm` window using `verify_barge_in` (`max(0.14, threshold - 0.10)`) until 300 ms of non-speech, carry `_utt_barge_verified` into `_finalize_utterance`, and protect `HUD_PHASE_THINKING` from unverified noise while clearing silent non-status `BrainCommand`s to `HUD_PHASE_IDLE`.
+`BareVoiceSession` SHALL play TTS without `CONTROL_HOLD` or `CONTROL_RESUME` pauses, clear uncommitted `_utt_pcm` at `play_text` start, evaluate barge-in over a rolling `_speech_pcm` window using `verify_barge_in` (evicting low-score `< 0.08` non-owner prefixes without locking out the mic, and filtering active-clause TTS echo on marginal `< 0.20` scores), carry `_utt_barge_verified` into `_finalize_utterance`, and protect `HUD_PHASE_THINKING` from unverified noise.
 
 #### Scenario: Pipeline: Rolling double-talk barge-in skips playback holds and preserves Thinking HUD
 - **GIVEN** `SherpaSpeakerVerifier`, `_LazySpeechRuntime`, `StreamHub`, and `BareVoiceSession` with an enrolled owner voiceprint
@@ -64,7 +64,7 @@ On `windows/amd64` (`CGO_ENABLED=0`), `internal/node/voice.Open` SHALL wire Win3
 - **THEN** `HUD_PHASE_LISTENING` never shortens `activeUntil`, the confirmed desktop call remains active across multi-minute pauses up to `voiceCallSafetyWindow` (5m) until `StopListen`, `CONTROL_STOP_MIC`, or 5m expiry, and unconfirmed triggers still expire after `voiceIdleWindow`
 
 ### Requirement: Adaptive barge-in RMS guard, preroll-free speaker verification, and 0.55 near-field isolation
-`Settings.from_env` SHALL default `DUQ_VOICE_SPEECH_MIN_RMS=450.0` and `DUQ_VOICE_BARGE_IN_MIN_RMS=900.0`. `BareVoiceSession` SHALL gate barge-in with onset/sustain hysteresis, commit directly on `verify_barge_in` match, and verify or reject short blips and breath fillers on unconfirmed wake turns. `StreamHub.start_converse` SHALL ring idle (`!in_call`) nodes via `CONTROL_RING`, while typed `node` text turns remain text.
+`Settings.from_env` SHALL default `DUQ_VOICE_SPEECH_MIN_RMS=350.0` and `DUQ_VOICE_BARGE_IN_MIN_RMS=550.0`. `pkg/node` SHALL buffer 65 wake preroll frames (`1.3 s`). `SherpaSpeakerVerifier` SHALL adapt `_adapted` at `>= 0.35` (`1.5 s`) and verify `>= 9600` B clips. `BareVoiceSession` SHALL guard unacked playback + reverb tails (`_echo_guard_until_ms`) against self-echo, gate barge-in at `min(1150.0, 0.12 * _owner_rms_ema)`, and `StreamHub.start_converse` SHALL ring idle nodes.
 
 #### Scenario: Pipeline: Adaptive barge-in guard and post-onset speaker check reject background video
 - **GIVEN** `BareVoiceSession`, `StreamHub`, and `SherpaSpeakerVerifier` with `barge_in_min_rms=900.0`, `speech_min_rms=450.0`, and an enrolled owner voiceprint

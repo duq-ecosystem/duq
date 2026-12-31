@@ -39,20 +39,20 @@ html, body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 16, 22, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(14, 14, 18, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
   overflow: hidden;
   transition: border-color 160ms ease, background-color 180ms ease;
 }
 
 .hud-pill[data-expanded="true"] {
-  background: rgba(16, 16, 22, 0.56);
-  border-color: rgba(255, 255, 255, 0.15);
-  border-radius: 20px;
+  background: rgba(14, 14, 18, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
 }
 
 .hud-pill[data-phase="ringing"] {
@@ -73,13 +73,13 @@ html, body {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   padding: 0 10px;
   cursor: grab;
 }
 
 .hud-pill[data-expanded="true"] .hud-bar {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(24, 24, 30, 0.82);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -153,8 +153,10 @@ html, body {
 .hud-mid {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 2px;
 }
 
@@ -162,6 +164,8 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .node-title {
@@ -169,8 +173,12 @@ html, body {
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--duq-text);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   white-space: nowrap;
+}
+
+.hud-pill[data-phase="ringing"] .node-title,
+.hud-pill[data-call="true"] .node-title {
+  display: none;
 }
 
 .phase-badge {
@@ -242,10 +250,16 @@ html, body {
 
 .wave {
   margin-left: auto;
-  display: flex;
+  display: none;
   align-items: center;
   gap: 2px;
   height: 12px;
+  flex-shrink: 0;
+}
+
+.hud-pill[data-phase="listening"] .wave,
+.hud-pill[data-phase="speaking"] .wave {
+  display: flex;
 }
 
 .wave span {
@@ -261,8 +275,8 @@ html, body {
 
 .subtitle {
   font-size: 11px;
+  line-height: 1.3;
   color: var(--duq-muted);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -271,7 +285,7 @@ html, body {
 .hud-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -279,41 +293,44 @@ html, body {
   display: none;
   align-items: center;
   justify-content: center;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
 }
 
 .call-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .accept-btn {
-  background: var(--duq-ok-soft);
-  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(52, 211, 153, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.48);
   color: var(--duq-ok);
 }
 
 .accept-btn:hover {
   background: rgba(52, 211, 153, 0.28);
+  border-color: rgba(52, 211, 153, 0.65);
 }
 
 .decline-btn,
 .hangup-btn {
-  background: var(--duq-danger-soft);
-  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: rgba(248, 113, 113, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.45);
   color: var(--duq-danger);
 }
 
 .decline-btn:hover,
 .hangup-btn:hover {
   background: rgba(248, 113, 113, 0.28);
+  border-color: rgba(248, 113, 113, 0.62);
 }
 
 .hud-pill[data-phase="ringing"] .accept-btn,
@@ -330,13 +347,14 @@ html, body {
 }
 
 .hud-pill[data-phase="ringing"] #pttBtn,
-.hud-pill[data-phase="ringing"] #muteBtn {
+.hud-pill[data-phase="ringing"] #muteBtn,
+.hud-pill[data-phase="ringing"] #hideBtn {
   display: none;
 }
 
 .icon-btn {
-  width: 27px;
-  height: 27px;
+  width: 28px;
+  height: 28px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -344,6 +362,7 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
 }
@@ -628,26 +647,23 @@ html, body {
 .msg-bubble {
   padding: 8px 12px;
   font-size: 12.5px;
-  line-height: 1.46;
+  line-height: 1.5;
   word-break: break-word;
   overflow-wrap: anywhere;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .msg-user .msg-bubble {
-  background: linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(250, 204, 21, 0.09));
-  border: 1px solid rgba(250, 204, 21, 0.30);
-  border-radius: 16px 16px 4px 16px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.32);
+  border-radius: 14px 14px 4px 14px;
   color: #FFFFFF;
 }
 
 .msg-duq .msg-bubble {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 16px 16px 16px 4px;
+  background: #1A1A1F;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px 14px 14px 4px;
   color: #F4F4F5;
 }
 
@@ -849,17 +865,18 @@ a.file-chip:hover {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  padding: 7px 9px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 8px 10px;
+  background: rgba(24, 24, 30, 0.82);
   border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .chat-input {
   flex: 1;
   min-width: 0;
-  min-height: 27px;
+  height: 28px;
+  min-height: 28px;
   max-height: 76px;
-  padding: 5px 4px;
+  padding: 5px 6px;
   border: none;
   outline: none;
   resize: none;
@@ -867,7 +884,7 @@ a.file-chip:hover {
   color: var(--duq-text);
   font-family: inherit;
   font-size: 12.5px;
-  line-height: 1.38;
+  line-height: 18px;
   user-select: text;
   overflow-y: auto;
 }

@@ -110,8 +110,9 @@ def test_sherpa_speaker_verifier_extraction_and_verification(
     assert (active, dim) == (True, 4)
     assert verifier.has_owner() is True
 
-    # Too short probe when owner is set -> (True, 0.0)
-    assert verifier.verify(b"\x01\x00" * 100) == (True, 0.0)
+    # Too short probe (< 9600 B = 4800 samples) when owner is set -> (True, 0.0)
+    assert verifier.verify(b"\x01\x00" * 4799) == (True, 0.0)
+    assert verifier.verify(struct.pack("<4800h", *([-1000] * 4800)))[0] is False
 
     # Matching speaker vs foreign speaker
     matched_owner, score_owner = verifier.verify(pos_pcm)
@@ -182,8 +183,14 @@ def test_sherpa_speaker_verifier_anchored_online_adaptation(
                 # Stronger shifted mic: below owner threshold (0.35 < 0.50), but matches adapted!
                 return [0.35, math.sqrt(1.0 - 0.35**2), 0.0, 0.0]
             if level == 4000:
-                # Low-score foreign/noisy probe: dot with owner = 0.55 < 0.65 (no adapt)
+                # Low-score probe: dot with owner = 0.55 < 0.60 at threshold=0.50 (no adapt)
                 return [0.55, 0.0, math.sqrt(1.0 - 0.55**2), 0.0]
+            if level == 5000:
+                # Below _ADAPT_MIN_SCORE (0.34 < 0.35)
+                return [0.34, 0.0, math.sqrt(1.0 - 0.34**2), 0.0]
+            if level == 6000:
+                # Above _ADAPT_MIN_SCORE (0.351 >= 0.35)
+                return [0.351, 0.0, math.sqrt(1.0 - 0.351**2), 0.0]
             return [0.0, 0.0, 0.0, 1.0]
 
     import math
@@ -237,12 +244,18 @@ def test_sherpa_speaker_verifier_anchored_online_adaptation(
     assert not np.allclose(verifier._adapted, first_adapted)
     assert abs(float(np.linalg.norm(verifier._adapted)) - 1.0) < 1e-5
 
-    # 7. set_owner_embedding resets _adapted; at 0.25 threshold, 0.55 mixed (<0.65) skips adapt
+    # 7. set_owner_embedding resets _adapted; at 0.20/0.25 threshold, 0.35 floor gates adapt
+    verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.20)
+    assert verifier._adapted is None
+    assert verifier.verify(_pcm(5000, 24000))[0] is True  # 0.34 >= 0.20, but < 0.35 -> no adapt
+    assert verifier._adapted is None
+    assert verifier.verify(_pcm(6000, 24000))[0] is True  # 0.35 >= 0.35 -> adapts!
+    assert verifier._adapted is not None
     verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.25)
     assert verifier._adapted is None
-    assert verifier.verify(_pcm(4000, 24000))[0] is True
+    assert verifier.verify(_pcm(5000, 24000))[0] is True
     assert verifier._adapted is None
-    verifier.verify(_pcm(2000, 24000))
+    verifier.verify(_pcm(6000, 24000))
     assert verifier._adapted is not None
     verifier.set_owner_embedding([])
     assert verifier._adapted is None
@@ -358,25 +371,45 @@ def test_sherpa_speaker_verifier_near_field_windowing(
     assert extracted is not None
     assert extracted.size == 25 * 320
 
-    # 6. Double-talk verify_barge_in uses max(0.14, threshold - 0.10) (= 0.15 at 0.25) and 12800 B:
+    # 6. Double-talk verify_barge_in & short (< 1.0 s = 32000 B) half-duplex verify thresholds:
+    # - Short half-duplex (< 32000 B) uses max(0.14, threshold - 0.11) (= 0.14 at 0.25):
+    short_mixed_15999 = struct.pack(f"<{11199 + 4800}h", *([-1500] * 11199 + [6000, -6000] * 2400))
+    long_mixed_16000 = struct.pack(f"<{11200 + 4800}h", *([-1500] * 11200 + [6000, -6000] * 2400))
+    assert verifier.verify(short_mixed_15999)[0] is True  # 31998 B < 32000 B: 0.17 >= 0.14
+    assert verifier.verify(long_mixed_16000)[0] is False  # 32000 B >= 32000 B: 0.17 < 0.25
+    # - Short near-field min_samples = 4800 passes when < 32000 B, fails when >= 32000 B:
+    short_nf_4800 = struct.pack(f"<{11000 + 4800}h", *([-2000] * 11000 + [6000] * 4800))
+    long_nf_4800 = struct.pack(f"<{12000 + 4800}h", *([-2000] * 12000 + [6000] * 4800))
+    assert verifier.verify(short_nf_4800) == (True, 1.0)
+    assert verifier.verify(long_nf_4800)[0] is False
     # - Short probe (< 12800 bytes = 400 ms) returns (False, 0.0); exact 12800 bytes verifies!
     assert verifier.verify_barge_in(b"\x01\x00" * 6399) == (False, 0.0)
     assert verifier.verify_barge_in(struct.pack("<6400h", *([6000] * 6400)))[0] is True
     # - Zero-norm probe returns (False, 0.0) when owner is enrolled
     assert verifier.verify_barge_in(struct.pack("<8000h", *([0] * 8000))) == (False, 0.0)
-    # - Double-talk AEC score 0.17 (< 0.25 half-duplex, >= 0.15 barge-in) succeeds!
+    # - Unadapted double-talk AEC score 0.17 (< 0.25 half-duplex, >= 0.16 barge-in) succeeds!
     assert verifier.verify(mixed_zero_near)[0] is False
     matched_barge, score_barge = verifier.verify_barge_in(mixed_zero_near)
     assert matched_barge is True
     assert abs(score_barge - 0.17) < 1e-5
-    # - Pure foreign score 0.05 (< 0.15) is still rejected
+    # - Once _adapted is calibrated, barge_threshold rises to max(0.18, threshold - 0.06) = 0.19,
+    #   blocking 0.17 Piper TTS self-echo spikes while matching adapted owner!
+    verifier._adapted = np.asarray([0.0, 0.0, 0.0, 1.0], dtype=np.float32)
+    assert verifier.verify_barge_in(mixed_zero_near)[0] is False  # 0.17 < 0.19!
+    verifier._adapted = None
+    # - Pure foreign score 0.05 (< 0.16) is still rejected
     matched_foreign_barge, score_foreign_barge = verifier.verify_barge_in(foreign_varying_pcm)
     assert matched_foreign_barge is False
     assert abs(score_foreign_barge - 0.05) < 1e-5
-    # - Lower threshold floors barge_threshold at 0.14 (0.20 - 0.10 = 0.10 -> 0.14)
+    # - Lower threshold floors unadapted barge_threshold at 0.15 (0.20 - 0.09 = 0.11 -> 0.15)
     verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.20)
+    assert verifier.verify(short_mixed_15999)[0] is True  # max(0.14, 0.09) = 0.14
+    assert verifier.verify(struct.pack("<4800h", *([-2000] * 4800)))[0] is False  # 0.05 < 0.14
     assert verifier.verify_barge_in(mixed_zero_near)[0] is True
     assert verifier.verify_barge_in(foreign_varying_pcm)[0] is False
+    verifier._adapted = np.asarray([0.0, 0.0, 0.0, 1.0], dtype=np.float32)
+    assert verifier.verify_barge_in(mixed_zero_near)[0] is False  # max(0.18, 0.14) = 0.18 > 0.17!
+    verifier._adapted = None
     # - Near-field fallback inside verify_barge_in lifts mixed buffer when threshold=0.35 -> 0.25
     verifier.set_owner_embedding([1.0, 0.0, 0.0, 0.0], threshold=0.35)
     matched_nf_barge, score_nf_barge = verifier.verify_barge_in(mixed_pcm)

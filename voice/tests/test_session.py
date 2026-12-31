@@ -658,18 +658,24 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
         now_ms_fn=clock.now_ms,
     )
 
-    # _is_echo_or_empty edge cases
+    # _is_echo_or_empty edge cases (2-char exact vs >=3-char prefix vs 5-char stem + ref_text)
     assert session._is_echo_or_empty("да") is False  # _current_play_text == ""
     session._current_play_text = "Привет, Денис! Рад слышать."
     assert session._is_echo_or_empty("") is True
     assert session._is_echo_or_empty("я") is True
     assert session._is_echo_or_empty("да") is False
     assert session._is_echo_or_empty("прив дени") is True
+    assert session._is_echo_or_empty("денис сл") is False  # 2-char "сл" < 3 does not prefix-match!
+    assert session._is_echo_or_empty("денис слы") is True  # 3-char "слы" >= 3 prefix-matches!
     assert session._is_echo_or_empty("я прив") is True
     assert session._is_echo_or_empty("приветствуйте") is True
+    assert session._is_echo_or_empty("радость слышать") is True  # 3-char "рад" prefix-matches!
     assert session._is_echo_or_empty("стоп хватит") is False
+    assert session._is_echo_or_empty("давай проверить", "Да, давай проверим") is True
+    assert session._is_echo_or_empty("давай проврить", "Да, давай проверим") is False
     session._current_play_text = "Да ок"
-    assert session._is_echo_or_empty("давай") is False
+    assert session._is_echo_or_empty("да ок") is True
+    assert session._is_echo_or_empty("давай ок") is False  # 2-char "да" < 3 does not match "давай"!
     session._current_play_text = ""
 
     # No-op when not active and on empty opus_frame
@@ -2110,12 +2116,13 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
     assert session._turn_checked is False
     assert session._thinking is False
 
-    # 2. Rolling 2.0s cap (64000B = 100 frames) when foreign background speech runs 105 frames:
-    def _foreign_barge(pcm: bytes) -> tuple[bool, float]:
+    # 2. Rolling 2.0s cap (64000B = 100 frames) when borderline double-talk (score=0.08 >= 0.08)
+    # runs 105 frames, whereas low-score (< 0.08) foreign/TTS bleed evicts stale prefixes to 7680 B:
+    def _borderline_barge(pcm: bytes) -> tuple[bool, float]:
         barge_calls.append(len(pcm))
-        return False, 0.04
+        return False, 0.08
 
-    session._verify_barge_speaker = _foreign_barge
+    session._verify_barge_speaker = _borderline_barge
     for i in range(105):
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -2266,18 +2273,18 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     def _const_frame(amp: int) -> bytes:
         return amp.to_bytes(2, "little", signed=True) * 320
 
-    bg_video_frame = _const_frame(2400)
+    bg_video_frame = _const_frame(1100)
     owner_frame = _const_frame(10000)
-    owner_sustain_frame = _const_frame(1200)
-    owner_soft_consonant = _const_frame(400)
+    owner_sustain_frame = _const_frame(650)
+    owner_soft_consonant = _const_frame(380)
     owner_louder_frame = _const_frame(12000)
-    loud_foreign_frame = _const_frame(5000)
+    loud_foreign_frame = _const_frame(4000)
 
     def half_duplex_verifier(pcm: bytes) -> tuple[bool, float]:
         verify_seen.append(pcm)
-        # Fails if pre-onset 3000-RMS background video preroll leaked into verify_utt!
-        if bg_video_frame in pcm:
-            return False, 0.14
+        # Fails if pre-onset background video preroll or foreign frame leaked into verify_utt!
+        if bg_video_frame in pcm or loud_foreign_frame in pcm:
+            return False, 0.05
         return True, 0.46
 
     barge_mode = ["low_score"]
@@ -2286,9 +2293,13 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         barge_seen.append(pcm)
         if barge_mode[0] == "low_score":
             return False, 0.04
-        if barge_mode[0] == "borderline_four":
-            return False, 0.12
-        return bg_video_frame not in pcm, 0.21
+        if barge_mode[0] == "tts_spike":
+            return True, 0.172
+        if barge_mode[0] == "borderline_owner":
+            return True, 0.18
+        if loud_foreign_frame in pcm or bg_video_frame in pcm:
+            return False, 0.05
+        return True, 0.21
 
     async def on_utt(text: str) -> None:
         utterances.append(text)
@@ -2306,11 +2317,9 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         sleep_fn=clock.sleep,
         now_ms_fn=clock.now_ms,
         rtt_margin_ms=1000,
-        barge_in_min_rms=900.0,
-        speech_min_rms=450.0,
+        barge_in_min_rms=550.0,
+        speech_min_rms=350.0,
     )
-    assert session._barge_probes == 0
-    assert session._barge_locked is False
     assert session._utt_onset_offset == 0
     session._utt_onset_offset = 640
     session.reset_utterance()
@@ -2379,9 +2388,9 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert len(rec.calls[0]) == (25 + 20 + 10) * 640
 
     # 2. During play_text:
-    # (a) 2400-RMS background video (< min(2600, 0.25 * 10600) = 2600.0) triggers ZERO onset probes!
+    # (a) 1100-RMS background hum (< min(1150, 0.12 * 10600) = 1150.0) triggers ZERO onset probes!
     play_task = asyncio.create_task(
-        session.play_text("Длинный ответ ассистента на фоне громкого видео.", down.append)
+        session.play_text("Хорошо, обращайся в любое время. Длинный ответ ассистента.", down.append)
     )
     for _ in range(100):
         if any(e.opus_frame for e in down):
@@ -2400,80 +2409,75 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert session._speech_windows == 0
     assert barge_seen == []
 
-    # (b) Borderline double-talk score=0.12 (>= 0.08) NEVER locks out after 9 probes,
-    # whereas pure foreign TV score=0.04 (< 0.08) locks after 8 probes until 15 silence frames!
-    barge_mode[0] = "borderline_four"
+    # (b) Continuous 4000-RMS foreign/TTS bleed (score=0.04 < 0.08) evicts stale prefixes to 7680 B
+    # (12 frames) on every probe and NEVER locks out the mic even after 100 continuous frames!
+    barge_mode[0] = "low_score"
     frame_box[0] = loud_foreign_frame
-    for i in range(85):
+    for i in range(100):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop", epoch=1, seq=350 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
             )
         )
         await clock.advance(20)
-    assert len(barge_seen) == 9  # 20, 28, 36, 44, 52, 60, 68, 76, 84
-    assert session._barge_locked is False
+    assert len(barge_seen) == 11  # 20, 28, 36, 44, 52, 60, 68, 76, 84, 92, 100 -> each 12800 B!
+    assert all(len(p) == 20 * 640 for p in barge_seen)
+    assert len(session._speech_pcm) == 12 * 640  # trimmed right at frame 100!
 
-    vad.default_speech = False
-    for i in range(15):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(
-                node="laptop", epoch=1, seq=450 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
-            )
-        )
-    assert session._barge_probes == 0
-
+    # (c) Marginal Piper TTS self-echo spike (score=0.172 < 0.20) transcribing "Время." (active
+    # clause echo of "Хорошо, обращайся в любое время.") is suppressed and trimmed to 7680 B!
     barge_seen.clear()
-    barge_mode[0] = "low_score"
-    vad.default_speech = True
-    for i in range(95):
+    barge_mode[0] = "tts_spike"
+    rec.default_text = "Время."
+    for i in range(8):
         await session.on_audio_up(
             voice_pb2.AudioUp(
-                node="laptop", epoch=1, seq=470 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+                node="laptop", epoch=1, seq=460 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
             )
         )
         await clock.advance(20)
-    assert (
-        len(barge_seen) == 8
-    )  # probes at 20, 28, 36, 44, 52, 60, 68, 76 -> locked before 84 & 92!
-    assert session._barge_locked is True
+    assert len(barge_seen) == 1
+    assert session._playing is True
+    assert len(session._speech_pcm) == 12 * 640
+
+    # 15 non-speech frames reset the probe; then normal post-AEC conversational speech
+    # (1200 RMS >= 1150 onset, 650 RMS >= 550 sustain, 380 RMS soft consonants) interrupts cleanly!
     vad.default_speech = False
     for i in range(15):
         await session.on_audio_up(
             voice_pb2.AudioUp(
-                node="laptop", epoch=1, seq=570 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+                node="laptop", epoch=1, seq=480 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
             )
         )
-    assert session._barge_locked is False
+    assert session._speech_windows == 0
 
-    # (c) Onset/sustain hysteresis + direct CAMPPlus commit (no GigaAM echo double-gate!):
-    # Even when rec.default_text matches _current_play_text ("ответ"), 1 loud onset frame (10000)
-    # + 15 unstressed sustain frames (1200 >= 900) + 4 soft consonant frames (400 < 900) = 20
-    # contiguous frames commit barge-in immediately on frame 20!
+    # High-confidence owner (score=0.21 >= 0.20) skips STT double-gate even if rec matches clause!
     rec.default_text = "ответ"
     frame_box[0] = bg_video_frame
-    vad.default_speech = False
     for i in range(5):
         await session.on_audio_up(
             voice_pb2.AudioUp(
-                node="laptop", epoch=1, seq=600 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+                node="laptop", epoch=1, seq=500 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
             )
         )
     barge_seen.clear()
+    rec_calls_before = len(rec.calls)
     barge_mode[0] = "owner"
     vad.default_speech = True
-    natural_phrase = [owner_frame] + [owner_sustain_frame] * 15 + [owner_soft_consonant] * 4
+    post_aec_onset = _const_frame(1200)
+    natural_phrase = [post_aec_onset] + [owner_sustain_frame] * 15 + [owner_soft_consonant] * 4
     for i, fr_pcm in enumerate(natural_phrase):
         frame_box[0] = fr_pcm
         await session.on_audio_up(
             voice_pb2.AudioUp(
-                node="laptop", epoch=1, seq=610 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+                node="laptop", epoch=1, seq=510 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
             )
         )
         await clock.advance(20)
     await play_task
     expected_phrase = b"".join(natural_phrase)
     assert barge_seen == [expected_phrase]
+    assert len(rec.calls) == rec_calls_before  # score 0.21 >= 0.20 skipped barge STT!
     assert session.last_interrupted is True
     assert session._utt_onset_offset == 0
     assert bytes(session._utt_pcm) == (bg_video_frame * 5) + expected_phrase
@@ -2531,7 +2535,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     assert session._owner_rms_ema == prev_ema
 
     # (b) play_text clears _utt_onset_offset, respects 19 vs 20 min_probe_windows, score==0.08
-    # strict (<0.08), and barge_in_min_rms==0.0 disables adaptive RMS gate when _owner_rms_ema > 0:
+    # strict (<0.08 preserves buffer), and barge_in_min_rms==0.0 disables adaptive RMS gate:
     session._utt_onset_offset = 1280
     barge_seen.clear()
     play2 = asyncio.create_task(
@@ -2543,9 +2547,7 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         await asyncio.sleep(0.001)
     assert session._utt_onset_offset == 0
 
-    # At 0.38 * _owner_rms_ema (~3918.5): 100 RMS fails when barge_in_min_rms=900, passes when 0.0!
     session._barge_in_min_rms = 0.0
-    barge_mode[0] = "exact_008"
 
     def barge_008(pcm: bytes) -> tuple[bool, float]:
         barge_seen.append(pcm)
@@ -2575,23 +2577,91 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
         )
     )
     assert len(barge_seen) == 1  # frame 20 probes!
-    # At 8 probes (76 frames = 20 + 7*8) with score==0.08 (not < 0.08), _barge_locked stays False!
-    for i in range(56):
+    assert len(session._speech_pcm) == 20 * 640  # score == 0.08 is NOT < 0.08 -> not evicted!
+    session.cancel_playback()
+    await play2
+
+    # (b2) Post-playback unacked tail & reverb echo guard (_echo_guard_until_ms):
+    # Synthesize 30 frames (3 clauses * 10 <= 50 credit) while client only acks seq + 5:
+    syn_short = FakeSynthesizer(frames_per_call=10)
+    session._synthesizer = syn_short
+    session._barge_in_min_rms = 550.0
+    vad.default_speech = False
+    down.clear()
+    base_seq = session.sent_seq
+    play_echo = asyncio.create_task(
+        session.play_text("Да, конечно, давай проверим, что нужно.", down.append)
+    )
+    for _ in range(200):
+        if play_echo.done():
+            break
+        await clock.advance(20)
+        await asyncio.sleep(0.002)
+    await play_echo
+    assert session._playing is False
+    assert session._last_play_text == "Да, конечно, давай проверим, что нужно."
+    expected_unacked_ms = (session.sent_seq - session.ack_down_seq) * 20.0
+    assert expected_unacked_ms == 600.0
+    assert session._echo_guard_until_ms == clock.now_ms() + expected_unacked_ms + 700.0
+    # Unacked speaker tail (< 16000 B: 18 frames = 11520 B) of foreign TTS bleed is checked by
+    # half_duplex_verifier and silently dropped to HUD_PHASE_IDLE WITHOUT "Voice filtered" text!
+    utt_before_echo = len(utterances)
+    vad.default_speech = True
+    frame_box[0] = loud_foreign_frame
+    for i in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="laptop",
                 epoch=session.epoch,
-                seq=920 + i,
+                seq=950 + i,
+                ack_down_seq=base_seq + 5,
+                opus_frame=b"f",
+            )
+        )
+    await session._finalize_utterance()
+    assert len(utterances) == utt_before_echo
+    assert down[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
+    assert down[-1].hud.status_text == ""
+    # Even if marginal score (< 0.25) slips through verifier, morphological stem echo ("Проверить."
+    # vs "проверим") is dropped during _echo_guard_until_ms, whereas >= 0.25 owner passes!
+    session._verify_speaker = lambda _p: (True, 0.18)
+    rec.default_text = "Проверить."
+    frame_box[0] = owner_frame
+    for i in range(16):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=970 + i,
                 ack_down_seq=session.sent_seq,
                 opus_frame=b"f",
             )
         )
-    assert session._barge_probes == 8
-    assert session._barge_locked is False  # score == 0.08 is NOT < 0.08!
-    session.cancel_playback()
-    await play2
+    await session._finalize_utterance()
+    assert len(utterances) == utt_before_echo
+    # Advancing clock past tightened 650 ms post-ack drain clears echo guard; hang_up resets both:
+    assert session._echo_guard_until_ms == clock.now_ms() + 650.0
+    await clock.advance(650)
+    session._verify_speaker = half_duplex_verifier
+    assert await session._check_utterance_speaker(b"x" * 100, b"x" * 100, 100, True) == (
+        False,
+        False,
+        0.0,
+    )
+    session._verify_speaker = None
+    assert await session._check_utterance_speaker(b"x" * 100, b"x" * 100, 100, True) == (
+        True,
+        False,
+        1.0,
+    )
+    session._verify_speaker = half_duplex_verifier
+    session._last_play_text = "x"
+    session._echo_guard_until_ms = 999999.0
+    session.hang_up()
+    assert session._last_play_text == ""
+    assert session._echo_guard_until_ms == 0.0
 
-    # (c) Unconfirmed wake-word guard + _BREATH_FILLERS ("Oh.") filter in _finalize_utterance:
+    # (c) Unconfirmed wake-word guard + 9600 B ("Утка здесь?") verification + _BREATH_FILLERS:
     rejected_count = [0]
     in_call_flag = [False]
     session._is_call_confirmed = lambda: in_call_flag[0]
@@ -2600,57 +2670,66 @@ async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -
     )
     session._verify_barge_speaker = barge_verifier
     barge_mode[0] = "owner"
-    # - < 12800 B unconfirmed wake blip -> rejected immediately (no STT / no turn!)
+    # - < 9600 B (14 frames = 8960 B) unconfirmed wake blip -> rejected immediately!
     utterances_before = len(utterances)
     session._utt_active = True
-    session._utt_pcm = bytearray(owner_frame * 14)  # 8960 B < 12800 B
+    session._utt_pcm = bytearray(owner_frame * 14)  # 8960 B < 9600 B
     session._utt_speech_bytes = len(session._utt_pcm)
     await session._finalize_utterance()
     assert rejected_count[0] == 1
     assert len(utterances) == utterances_before
-    # - 12800..15999 B (22 frames = 14080 B) unconfirmed wake clip -> verified via barge_verifier!
+    # - 9600..15999 B (19 frames = 12160 B "Утка здесь?"!) unconfirmed wake clip -> verified!
     #   If transcription is breath filler "Oh.", unconfirmed wake still rejects and closes mic!
     rec.default_text = "Oh."
     session._utt_active = True
-    session._utt_pcm = bytearray(owner_frame * 22)
+    session._utt_pcm = bytearray(owner_frame * 19)
     session._utt_speech_bytes = len(session._utt_pcm)
     await session._finalize_utterance()
     assert rejected_count[0] == 2
     assert len(utterances) == utterances_before
-    # - >= 16000 B preroll+post-onset wake clip where post-onset < 16000 B uses full wake_probe:
+    # - 19 frames (12160 B) "Утка здесь?" with real text passes verification and triggers turn!
+    rec.default_text = "Утка здесь?"
+    session._utt_active = True
+    session._utt_pcm = bytearray(owner_frame * 19)
+    session._utt_speech_bytes = len(session._utt_pcm)
+    await session._finalize_utterance()
+    await asyncio.sleep(0)
+    assert utterances[-1] == "Утка здесь?"
+    session.clear_thinking()
+    # - >= 16000 B preroll+post-onset wake clip where post-onset < 9600 B uses full wake_probe:
     verify_seen.clear()
     rec.default_text = "привет"
     session._utt_active = True
-    session._utt_onset_offset = 10 * 640
+    session._utt_onset_offset = 14 * 640
     session._utt_pcm = bytearray(
         owner_frame * 26
-    )  # total 16640 >= 16000, post-onset 16 frames < 16000
+    )  # total 16640 >= 16000, post-onset 12 frames = 7680 B < 9600 B
     session._utt_speech_bytes = len(session._utt_pcm)
     await session._finalize_utterance()
     await asyncio.sleep(0)
     assert verify_seen == [owner_frame * 26]
     assert utterances[-1] == "привет"
 
-    # Direct boundary checks on _check_utterance_speaker (12798 vs 12800, 15998 vs 16000,
-    # verify_barge_speaker=None, and confirmed short clip returning verified_owner=False):
-    assert await session._check_utterance_speaker(b"x" * 12798, b"x" * 4000, 12798, True) == (
+    # Direct boundary checks on _check_utterance_speaker (9598 vs 9600, echo_guarded vs wake,
+    # and confirmed short clip returning verified_owner=False):
+    assert await session._check_utterance_speaker(b"x" * 9598, b"x" * 4000, 9598, True) == (
         False,
         False,
+        0.0,
     )
-    assert await session._check_utterance_speaker(owner_frame * 20, b"x" * 4000, 12800, True) == (
+    assert await session._check_utterance_speaker(owner_frame * 15, b"x" * 4000, 9600, True) == (
         True,
         True,
+        0.46,
     )
-    session._verify_barge_speaker = None
-    assert await session._check_utterance_speaker(owner_frame * 24, b"x" * 4000, 15360, True) == (
-        False,
-        False,
-    )
-    assert await session._check_utterance_speaker(owner_frame * 25, b"x" * 4000, 16000, True) == (
-        True,
-        True,
-    )
+    assert await session._check_utterance_speaker(
+        owner_frame * 20, b"x" * 9598, 12800, False, True
+    ) == (False, False, 0.0)
+    assert await session._check_utterance_speaker(
+        owner_frame * 20, owner_frame * 15, 12800, False, True
+    ) == (True, True, 0.46)
     assert await session._check_utterance_speaker(owner_frame * 20, b"x" * 4000, 12800, False) == (
         True,
         False,
+        0.0,
     )

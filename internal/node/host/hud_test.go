@@ -285,8 +285,14 @@ func TestPipelineHUDLoopbackServerEnforcesTokenAuthStreamsSSEStateAndProxiesUnif
 	}
 	cssRec := httptest.NewRecorder()
 	h.ServeHTTP(cssRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+token+"/styles.css", nil))
-	if cssRec.Code != http.StatusOK || !strings.Contains(cssRec.Body.String(), "ringGlow") || !strings.Contains(cssRec.Body.String(), "ringWiggle") {
-		t.Fatalf("GET /styles.css missing ringing animations: code=%d", cssRec.Code)
+	cssBody := cssRec.Body.String()
+	if cssRec.Code != http.StatusOK ||
+		!strings.Contains(cssBody, "ringGlow") ||
+		!strings.Contains(cssBody, "ringWiggle") ||
+		!strings.Contains(cssBody, `.hud-pill[data-phase="ringing"] .node-title`) ||
+		!strings.Contains(cssBody, `.hud-pill[data-phase="ringing"] #hideBtn`) ||
+		!strings.Contains(cssBody, `.hud-pill[data-phase="listening"] .wave`) {
+		t.Fatalf("GET /styles.css missing ringing layout rules: code=%d", cssRec.Code)
 	}
 
 	// 6. History proxy to ClientService/ListActivity.

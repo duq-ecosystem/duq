@@ -20,7 +20,7 @@ import (
 
 const (
 	voiceFrameBytes       = 640
-	voicePrerollFrames    = 30
+	voicePrerollFrames    = 65
 	voiceIdleWindow       = 15 * time.Second
 	voiceThinkingWindow   = 60 * time.Second
 	voiceCallSafetyWindow = 5 * time.Minute
