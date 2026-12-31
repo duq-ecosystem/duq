@@ -1,0 +1,11 @@
+# Proposal: Browser Extension Bridge & `"Duq"` Tab-Group Isolation on Desktop Nodes
+
+## Why
+
+When operating a browser on a desktop node (`duq-node`) where the owner already has their personal Google Chrome open without `--remote-debugging-port`, defaulting to `browser.ModeManaged` spawns a separate second Chrome window under an isolated profile instead of working inside the owner's open browser.
+
+## What Changes
+
+- Upgrade `github.com/duq-ecosystem/cua` to `v0.4.1`, providing the embedded Manifest V3 `Duq Browser Bridge` extension (`chrome.debugger` CDP 1.3 + `chrome.tabGroups` orange `"Duq"` tab group isolation), authenticated loopback `ExtensionBridge`, and `browser.ModeAuto` 3-tier resolution (`ExtensionBridge` -> `CDPEndpoint` / `DevToolsActivePort` -> `ModeManaged`).
+- Default `pkg/node/local` to `browser.ModeAuto` on headed desktop nodes when `DUQ_NODE_BROWSER_MODE` is unset while preserving headless `browser.ModeManaged` when no display is present.
+- Automatically unpack the MV3 extension to `<UserConfigDir>/duq-node/chrome-extension`, register `com.duq.cua_browser.json` Native Messaging host manifests for Chrome, Chromium, Brave, and Edge on `duq-node` startup and `duq-node install`, and add the `duq-node browser-bridge` Native Messaging stdio subcommand.

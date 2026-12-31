@@ -38,6 +38,10 @@ type outside struct {
 	openBrowser func(local.BrowserConfig) (node.BrowserRunner, func() error)
 	// openScreen opens the local desktop screen runner for the node.
 	openScreen func(stateDir string, env func(string) (string, bool), hud *host.HudServer) (node.ScreenRunner, func() error)
+	// installBrowserBridge unpacks the Chrome MV3 extension and registers Native Messaging manifests.
+	installBrowserBridge func(executable string, env func(string) (string, bool)) error
+	// serveBrowserBridge proxies Chrome Native Messaging stdio to the active node ExtensionBridge.
+	serveBrowserBridge func(ctx context.Context, env func(string) (string, bool), in io.Reader, out io.Writer) error
 	// supervise runs the node supervisor loop for a Windows scheduled task.
 	supervise func(ctx context.Context, executable, envFile string) error
 	// installUnit, installUserUnit, uninstallUnit manage the systemd unit on the host.
@@ -88,6 +92,11 @@ func defaultOutside() outside {
 			s := local.NewScreen(stateDir, env, hud)
 			return s, s.Close
 		},
+		installBrowserBridge: func(executable string, env func(string) (string, bool)) error {
+			_, err := local.InstallBrowserExtension(executable, env)
+			return err
+		},
+		serveBrowserBridge: local.ServeBrowserBridge,
 	}
 }
 

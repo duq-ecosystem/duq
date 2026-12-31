@@ -2,9 +2,11 @@ package local
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -651,16 +653,21 @@ func TestBrowserConfigResolutionAndHelpers(t *testing.T) {
 		for _, tc := range []struct {
 			name     string
 			cfg      BrowserConfig
+			goos     string
 			wantMode browser.Mode
 			wantErr  bool
 		}{
-			{name: "explicit_attach", cfg: BrowserConfig{Mode: " ATTACH ", CDPEndpoint: "ws://127.0.0.1:9222/devtools/browser/1"}, wantMode: browser.ModeAttach},
-			{name: "explicit_managed", cfg: BrowserConfig{Mode: "Managed", ProfileDir: t.TempDir()}, wantMode: browser.ModeManaged},
-			{name: "auto_with_endpoint", cfg: BrowserConfig{CDPEndpoint: "http://127.0.0.1:9222"}, wantMode: browser.ModeAttach},
-			{name: "auto_without_endpoint", cfg: BrowserConfig{ProfileDir: t.TempDir()}, wantMode: browser.ModeManaged},
-			{name: "invalid_mode", cfg: BrowserConfig{Mode: "bogus"}, wantErr: true},
+			{name: "explicit_attach", cfg: BrowserConfig{Mode: " ATTACH ", CDPEndpoint: "ws://127.0.0.1:9222/devtools/browser/1"}, goos: "linux", wantMode: browser.ModeAttach},
+			{name: "explicit_managed", cfg: BrowserConfig{Mode: "Managed", ProfileDir: t.TempDir()}, goos: "linux", wantMode: browser.ModeManaged},
+			{name: "explicit_auto", cfg: BrowserConfig{Mode: " AUTO ", ProfileDir: t.TempDir()}, goos: "linux", wantMode: browser.ModeAuto},
+			{name: "auto_with_endpoint", cfg: BrowserConfig{CDPEndpoint: "http://127.0.0.1:9222"}, goos: "linux", wantMode: browser.ModeAttach},
+			{name: "auto_headless_without_endpoint", cfg: BrowserConfig{ProfileDir: t.TempDir()}, goos: "linux", wantMode: browser.ModeManaged},
+			{name: "auto_headed_linux_display", cfg: BrowserConfig{ProfileDir: t.TempDir(), Env: func(k string) (string, bool) { return ":0", k == "DISPLAY" }}, goos: "linux", wantMode: browser.ModeAuto},
+			{name: "auto_headed_windows", cfg: BrowserConfig{ProfileDir: t.TempDir()}, goos: "windows", wantMode: browser.ModeAuto},
+			{name: "auto_headed_darwin", cfg: BrowserConfig{ProfileDir: t.TempDir()}, goos: "darwin", wantMode: browser.ModeAuto},
+			{name: "invalid_mode", cfg: BrowserConfig{Mode: "bogus"}, goos: "linux", wantErr: true},
 		} {
-			got, err := resolveBrowserConfig(tc.cfg, "linux", os.UserConfigDir)
+			got, err := resolveBrowserConfig(tc.cfg, tc.goos, os.UserConfigDir)
 			if tc.wantErr {
 				if !errors.Is(err, ui.ErrUnavailable) {
 					t.Errorf("%s: err = %v, want ui.ErrUnavailable", tc.name, err)
@@ -743,6 +750,9 @@ func TestBrowserConfigResolutionAndHelpers(t *testing.T) {
 		}
 		if got := defaultAttachProfileDir("linux", emptyEnv, cfgDir); got != filepath.Join("/cfg", "google-chrome") {
 			t.Errorf("linux fallback = %q", got)
+		}
+		if got := defaultAttachProfileDir("darwin", homeEnv, nil); got != filepath.Join("/home/alice", "Library", "Application Support", "Google", "Chrome") {
+			t.Errorf("darwin home = %q", got)
 		}
 		if got := defaultAttachProfileDir("darwin", emptyEnv, cfgDir); got != filepath.Join("/cfg", "Google", "Chrome") {
 			t.Errorf("darwin = %q", got)
@@ -1360,5 +1370,235 @@ func TestPipelineScreenWindowsAndBrowserTabsStartUISessionPresenceOnEntryAndEndI
 	}
 	if v := readHudState(srv); v.ActDomain != host.ActDomainBrowser || v.ActState != host.ActStateDone {
 		t.Fatalf("after BrowserTabs(EndSession) HudView = %+v, want BROWSER · done", v)
+	}
+}
+
+// Pipeline: Headed node browser defaults to ModeAuto and installs Chrome extension bridge
+func TestBrowserExtensionInstallBridgeStdioAndAutoConfig(t *testing.T) {
+	t.Parallel()
+
+	// 1. Error paths on empty executable and unresolvable config dir.
+	emptyEnv := func(string) (string, bool) { return "", false }
+	failCfgDir := func() (string, error) { return "", errors.New("no config dir") }
+	if _, err := installBrowserExtensionForOS("   ", "linux", emptyEnv, os.UserConfigDir, true); err == nil {
+		t.Fatal("expected error for empty executable")
+	}
+	if _, err := installBrowserExtensionForOS("/opt/duq/duq-node", "linux", emptyEnv, failCfgDir, true); err == nil {
+		t.Fatal("expected error when config dir cannot be resolved")
+	}
+	if err := serveBrowserBridgeForOS(t.Context(), "linux", emptyEnv, failCfgDir, strings.NewReader(""), io.Discard); err == nil {
+		t.Fatal("expected ServeBrowserBridge error when config dir cannot be resolved")
+	}
+
+	// 2. Cross-OS unpacked extension and Native Messaging host installation (Linux, macOS, Windows).
+	for _, tc := range []struct {
+		goos      string
+		env       func(string) map[string]string
+		wantHosts int
+	}{
+		{
+			goos:      "linux",
+			env:       func(base string) map[string]string { return map[string]string{"XDG_CONFIG_HOME": base} },
+			wantHosts: 4,
+		},
+		{
+			goos:      "darwin",
+			env:       func(base string) map[string]string { return map[string]string{"HOME": base} },
+			wantHosts: 4,
+		},
+		{
+			goos:      "windows",
+			env:       func(base string) map[string]string { return map[string]string{"APPDATA": base, "USERPROFILE": base} },
+			wantHosts: 1,
+		},
+	} {
+		t.Run(tc.goos, func(t *testing.T) {
+			t.Parallel()
+			base := t.TempDir()
+			envMap := tc.env(base)
+			lookup := func(k string) (string, bool) {
+				v, ok := envMap[k]
+				return v, ok
+			}
+			inst, err := installBrowserExtensionForOS("/opt/duq/duq-node", tc.goos, lookup, failCfgDir, true)
+			if err != nil {
+				t.Fatalf("installBrowserExtensionForOS(%s): %v", tc.goos, err)
+			}
+			if len(inst.ExtensionID) != 32 || inst.ExtensionID != browser.ExtensionID() {
+				t.Fatalf("ExtensionID = %q, want %q", inst.ExtensionID, browser.ExtensionID())
+			}
+			if len(inst.ManifestPaths) != tc.wantHosts {
+				t.Fatalf("ManifestPaths = %v, want %d paths", inst.ManifestPaths, tc.wantHosts)
+			}
+			manifestBytes, err := os.ReadFile(filepath.Join(inst.ExtensionDir, "manifest.json"))
+			if err != nil || !strings.Contains(string(manifestBytes), `"name": "Duq Browser Bridge"`) || !strings.Contains(string(manifestBytes), `"short_name": "Duq"`) {
+				t.Fatalf("unpacked manifest.json = %q, err=%v", string(manifestBytes), err)
+			}
+			bridgeCfgBytes, err := os.ReadFile(filepath.Join(inst.ExtensionDir, "bridge_config.json"))
+			if err != nil || !strings.Contains(string(bridgeCfgBytes), BrowserNativeHostName) || !strings.Contains(string(bridgeCfgBytes), `"groupColor": "orange"`) {
+				t.Fatalf("unpacked bridge_config.json = %q, err=%v", string(bridgeCfgBytes), err)
+			}
+			hostRaw, err := os.ReadFile(inst.ManifestPaths[0])
+			if err != nil || !strings.Contains(string(hostRaw), "chrome-extension://"+inst.ExtensionID+"/") {
+				t.Fatalf("native host manifest = %q, err=%v", string(hostRaw), err)
+			}
+		})
+	}
+
+	// 3. Public InstallBrowserExtension + ServeBrowserBridge Native Messaging stdio framing.
+	xdgDir := t.TempDir()
+	xdgEnv := func(k string) (string, bool) {
+		if k == "XDG_CONFIG_HOME" {
+			return xdgDir, true
+		}
+		if k == "DISPLAY" {
+			return ":0", true
+		}
+		return "", false
+	}
+	pubInst, err := InstallBrowserExtension("/opt/duq/duq-node", xdgEnv)
+	if err != nil || pubInst.ExtensionDir != filepath.Join(xdgDir, "duq-node", "chrome-extension") {
+		t.Fatalf("InstallBrowserExtension = (%+v, %v)", pubInst, err)
+	}
+
+	encodeNative := func(msg string) []byte {
+		b := []byte(msg)
+		out := make([]byte, 4+len(b))
+		//nolint:gosec // small fixed test JSON payload length fits in uint32.
+		binary.LittleEndian.PutUint32(out[:4], uint32(len(b)))
+		copy(out[4:], b)
+		return out
+	}
+
+	// Offline response before discovery file exists.
+	var offlineOut strings.Builder
+	if err := ServeBrowserBridge(t.Context(), xdgEnv, strings.NewReader(string(encodeNative(`{"type":"hello"}`))), &offlineOut); err != nil {
+		t.Fatalf("ServeBrowserBridge(offline): %v", err)
+	}
+	if !strings.Contains(offlineOut.String(), `"bridge_offline"`) {
+		t.Fatalf("offline native output = %q", offlineOut.String())
+	}
+
+	// Endpoint response once extension-bridge.json is written.
+	nodeDir := filepath.Join(xdgDir, "duq-node")
+	discJSON := `{"wsURL":"ws://127.0.0.1:43210/cua-extension?token=secret","groupTitle":"Duq","groupColor":"orange","pid":1}`
+	if err := os.WriteFile(filepath.Join(nodeDir, "extension-bridge.json"), []byte(discJSON), 0o600); err != nil {
+		t.Fatalf("write extension-bridge.json: %v", err)
+	}
+	var onlineOut strings.Builder
+	if err := ServeBrowserBridge(t.Context(), xdgEnv, strings.NewReader(string(encodeNative(`{"type":"hello"}`))), &onlineOut); err != nil {
+		t.Fatalf("ServeBrowserBridge(online): %v", err)
+	}
+	if !strings.Contains(onlineOut.String(), `"bridge_endpoint"`) || !strings.Contains(onlineOut.String(), "ws://127.0.0.1:43210/cua-extension?token=secret") {
+		t.Fatalf("online native output = %q", onlineOut.String())
+	}
+
+	// 4. ModeAuto resolution branches + host directory fallbacks + hermetic non-nil env isolation.
+	if hostUserConfigDirFallback(xdgEnv) != nil || hostUserConfigDirFallback(nil) == nil {
+		t.Fatal("hostUserConfigDirFallback must return nil when env != nil and os.UserConfigDir when env == nil")
+	}
+
+	autoCfg, err := resolveBrowserConfig(BrowserConfig{Env: xdgEnv}, "linux", failCfgDir)
+	if err != nil {
+		t.Fatalf("resolveBrowserConfig(headed auto): %v", err)
+	}
+	if autoCfg.Mode != browser.ModeAuto ||
+		autoCfg.PresenceLabel != "Duq" ||
+		autoCfg.PresenceColor != "#F59E0B" ||
+		autoCfg.BridgeStateDir != nodeDir ||
+		autoCfg.UserDataDir != filepath.Join(nodeDir, "browser-profile") ||
+		autoCfg.AttachUserDataDir != filepath.Join(xdgDir, "google-chrome") ||
+		autoCfg.CDPEndpoint != "" {
+		t.Fatalf("headed autoCfg = %+v", autoCfg)
+	}
+
+	// Verify resolveBrowserHostDirs fallback branches across OSes.
+	homeOnly := func(k string) (string, bool) { return "/home/bob", k == "HOME" }
+	if cfgD, homeD, _ := resolveBrowserHostDirs("linux", homeOnly, failCfgDir); cfgD != "/home/bob/.config" || homeD != "/home/bob" {
+		t.Fatalf("linux HOME fallback = (%q, %q)", cfgD, homeD)
+	}
+	localOnly := func(k string) (string, bool) { return `C:\Local`, k == "LOCALAPPDATA" }
+	if cfgD, _, lad := resolveBrowserHostDirs("windows", localOnly, failCfgDir); cfgD != `C:\Local` || lad != `C:\Local` {
+		t.Fatalf("windows LOCALAPPDATA fallback = (%q, %q)", cfgD, lad)
+	}
+	if cfgD, _, _ := resolveBrowserHostDirs("darwin", emptyEnv, func() (string, error) { return "/Library/Cfg", nil }); cfgD != "/Library/Cfg" {
+		t.Fatalf("darwin userConfigDir fallback = %q", cfgD)
+	}
+
+	// Headless or explicit managed NewBrowser with Executable set skips live bridge listener cleanly.
+	trueVal := true
+	headlessWithExe := NewBrowser(BrowserConfig{
+		Executable: "/opt/duq/duq-node",
+		Headless:   &trueVal,
+		Env:        xdgEnv,
+	})
+	if err := headlessWithExe.Close(); err != nil {
+		t.Fatalf("headlessWithExe.Close: %v", err)
+	}
+	managedWithExe := NewBrowser(BrowserConfig{
+		Mode:       "managed",
+		Executable: "/opt/duq/duq-node",
+		Env:        xdgEnv,
+	})
+	if err := managedWithExe.Close(); err != nil {
+		t.Fatalf("managedWithExe.Close: %v", err)
+	}
+
+	// Verify full initLiveExtensionBridge lifecycle and ensureBackend wiring via injected handle.
+	var gotBridgeCfg browser.ExtensionBridgeConfig
+	var gotBackendCfg browser.Config
+	var bridgeClosed bool
+	falseVal := false
+	fb := &fakeBrowserBackend{tabs: []browser.Tab{{ID: "t-ext", URL: "https://example.com", Active: true}}}
+	liveBr := newBrowserWithDeps(
+		BrowserConfig{
+			Executable: "/opt/duq/duq-node",
+			Headless:   &falseVal,
+			Env:        xdgEnv,
+		},
+		func(bcfg browser.Config) *browserBackend {
+			gotBackendCfg = bcfg
+			return fb.backend()
+		},
+		func(ecfg browser.ExtensionBridgeConfig) (*extensionBridgeHandle, error) {
+			gotBridgeCfg = ecfg
+			return &extensionBridgeHandle{
+				close: func() error {
+					bridgeClosed = true
+					return nil
+				},
+			}, nil
+		},
+	)
+	if gotBridgeCfg.GroupTitle != "Duq" || gotBridgeCfg.GroupColor != "#F59E0B" || gotBridgeCfg.StateDir != nodeDir {
+		t.Fatalf("gotBridgeCfg = %+v", gotBridgeCfg)
+	}
+	if tabs, err := liveBr.BrowserTabs(t.Context(), ui.TabsRequest{Op: ui.TabsList}); err != nil || len(tabs) != 1 {
+		t.Fatalf("liveBr.BrowserTabs = (%+v, %v)", tabs, err)
+	}
+	if gotBackendCfg.Mode != browser.ModeAuto || gotBackendCfg.CDPEndpoint != "" {
+		t.Fatalf("daemon ensureBackend cfg = %+v, want ModeAuto with empty CDPEndpoint", gotBackendCfg)
+	}
+	if err := liveBr.Close(); err != nil {
+		t.Fatalf("liveBr.Close: %v", err)
+	}
+	if !bridgeClosed {
+		t.Fatalf("after liveBr.Close: bridgeClosed=%v", bridgeClosed)
+	}
+
+	// openBridge error leaves Browser functional with fallback config.
+	errBridgeBr := newBrowserWithDeps(
+		BrowserConfig{
+			Executable: "/opt/duq/duq-node",
+			Headless:   &falseVal,
+			Env:        xdgEnv,
+		},
+		func(browser.Config) *browserBackend { return fb.backend() },
+		func(browser.ExtensionBridgeConfig) (*extensionBridgeHandle, error) {
+			return nil, errors.New("bind failed")
+		},
+	)
+	if err := errBridgeBr.Close(); err != nil {
+		t.Fatalf("errBridgeBr.Close: %v", err)
 	}
 }

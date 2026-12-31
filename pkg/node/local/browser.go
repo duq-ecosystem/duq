@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -37,21 +36,29 @@ type browserBackend struct {
 	close       func() error
 }
 
-// BrowserConfig configures a local Browser runner for managed Chromium launches or CDP attachment.
+// BrowserConfig configures a local Browser runner for extension-bridged, attached, or managed Chromium sessions.
 type BrowserConfig struct {
 	Mode        string
 	ProfileDir  string
 	CDPEndpoint string
 	Headless    *bool
+	Executable  string
 	Env         func(string) (string, bool)
 	Hud         *host.HudServer
 }
 
+type extensionBridgeHandle struct {
+	raw   *browser.ExtensionBridge
+	close func() error
+}
+
 // Browser implements node.BrowserRunner backed by cua/browser with lazy startup and snapshot ref caching.
 type Browser struct {
-	cfg   BrowserConfig
-	open  func(browser.Config) *browserBackend
-	cache *snapshotCache
+	cfg        BrowserConfig
+	open       func(browser.Config) *browserBackend
+	openBridge func(browser.ExtensionBridgeConfig) (*extensionBridgeHandle, error)
+	cache      *snapshotCache
+	bridge     *extensionBridgeHandle
 
 	mu      sync.Mutex
 	closed  bool
@@ -60,9 +67,62 @@ type Browser struct {
 
 // NewBrowser returns a Browser runner that lazily initializes cua/browser according to cfg.
 func NewBrowser(cfg BrowserConfig) *Browser {
-	return newBrowserWithOpen(cfg, func(bcfg browser.Config) *browserBackend {
-		return newEngineBackend(browser.New(bcfg))
+	return newBrowserWithDeps(
+		cfg,
+		func(bcfg browser.Config) *browserBackend {
+			return newEngineBackend(browser.New(bcfg))
+		},
+		func(ecfg browser.ExtensionBridgeConfig) (*extensionBridgeHandle, error) {
+			br, err := browser.NewExtensionBridge(ecfg)
+			if err != nil {
+				return nil, err
+			}
+			return &extensionBridgeHandle{
+				raw:   br,
+				close: br.Close,
+			}, nil
+		},
+	)
+}
+
+func newBrowserWithDeps(
+	cfg BrowserConfig,
+	open func(browser.Config) *browserBackend,
+	openBridge func(browser.ExtensionBridgeConfig) (*extensionBridgeHandle, error),
+) *Browser {
+	b := &Browser{
+		cfg:        cfg,
+		open:       open,
+		openBridge: openBridge,
+		cache:      newSnapshotCache(),
+	}
+	b.initLiveExtensionBridge()
+	return b
+}
+
+func (b *Browser) initLiveExtensionBridge() {
+	exe := strings.TrimSpace(b.cfg.Executable)
+	if exe == "" || b.openBridge == nil || resolveEffectiveHeadless(b.cfg, runtime.GOOS) {
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(b.cfg.Mode))
+	if (mode != "" && mode != string(browser.ModeAuto)) || strings.TrimSpace(b.cfg.CDPEndpoint) != "" {
+		return
+	}
+	configDir, _, _ := resolveBrowserHostDirs(runtime.GOOS, b.cfg.Env, hostUserConfigDirFallback(b.cfg.Env))
+	if configDir == "" {
+		return
+	}
+	nodeDir := filepath.Join(configDir, browserNodeSubdir)
+	br, err := b.openBridge(browser.ExtensionBridgeConfig{
+		StateDir:   nodeDir,
+		GroupTitle: browserPresenceLabel,
+		GroupColor: browserPresenceColor,
 	})
+	if err != nil || br == nil {
+		return
+	}
+	b.bridge = br
 }
 
 func newEngineBackend(eng *browser.Engine) *browserBackend {
@@ -78,11 +138,7 @@ func newEngineBackend(eng *browser.Engine) *browserBackend {
 }
 
 func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) *browserBackend) *Browser {
-	return &Browser{
-		cfg:   cfg,
-		open:  open,
-		cache: newSnapshotCache(),
-	}
+	return newBrowserWithDeps(cfg, open, nil)
 }
 
 // BrowserTabs lists, opens, activates, or closes browser tabs, or ends the active browser UI session.
@@ -225,12 +281,18 @@ func (b *Browser) Close() error {
 	b.closed = true
 	backend := b.backend
 	b.backend = nil
+	bridge := b.bridge
+	b.bridge = nil
 	b.mu.Unlock()
 
+	var closeErr error
 	if backend != nil && backend.close != nil {
-		return backend.close()
+		closeErr = backend.close()
 	}
-	return nil
+	if bridge != nil && bridge.close != nil {
+		closeErr = errors.Join(closeErr, bridge.close())
+	}
+	return closeErr
 }
 
 func (b *Browser) ensureBackend() (*browserBackend, error) {
@@ -244,9 +306,12 @@ func (b *Browser) ensureBackend() (*browserBackend, error) {
 		return b.backend, nil
 	}
 
-	bcfg, err := resolveBrowserConfig(b.cfg, runtime.GOOS, os.UserConfigDir)
+	bcfg, err := resolveBrowserConfig(b.cfg, runtime.GOOS, hostUserConfigDirFallback(b.cfg.Env))
 	if err != nil {
 		return nil, err
+	}
+	if b.bridge != nil {
+		bcfg.ExtensionBridge = b.bridge.raw
 	}
 	if b.open == nil {
 		return nil, fmt.Errorf("%w: browser opener is nil", ui.ErrUnavailable)
@@ -259,19 +324,35 @@ func (b *Browser) ensureBackend() (*browserBackend, error) {
 	return backend, nil
 }
 
+func resolveEffectiveHeadless(cfg BrowserConfig, goos string) bool {
+	if cfg.Headless != nil {
+		return *cfg.Headless
+	}
+	return defaultManagedHeadless(goos, cfg.Env)
+}
+
 func resolveBrowserConfig(cfg BrowserConfig, goos string, userConfigDir func() (string, error)) (browser.Config, error) {
-	mode, err := resolveBrowserMode(cfg.Mode, cfg.CDPEndpoint)
+	headless := resolveEffectiveHeadless(cfg, goos)
+	mode, err := resolveBrowserMode(cfg.Mode, cfg.CDPEndpoint, headless)
 	if err != nil {
 		return browser.Config{}, err
 	}
-	if mode == browser.ModeAttach {
+	switch mode {
+	case browser.ModeAttach:
 		return resolveAttachConfig(cfg, goos, userConfigDir)
+	case browser.ModeAuto:
+		return resolveAutoConfig(cfg, goos, headless, userConfigDir), nil
+	case browser.ModeManaged:
+		return resolveManagedConfig(cfg, goos, headless, userConfigDir), nil
+	default:
+		return resolveManagedConfig(cfg, goos, headless, userConfigDir), nil
 	}
-	return resolveManagedConfig(cfg, goos, userConfigDir), nil
 }
 
-func resolveBrowserMode(rawMode, cdpEndpoint string) (browser.Mode, error) {
+func resolveBrowserMode(rawMode, cdpEndpoint string, headless bool) (browser.Mode, error) {
 	switch strings.ToLower(strings.TrimSpace(rawMode)) {
+	case "auto":
+		return browser.ModeAuto, nil
 	case "attach":
 		return browser.ModeAttach, nil
 	case "managed":
@@ -280,10 +361,42 @@ func resolveBrowserMode(rawMode, cdpEndpoint string) (browser.Mode, error) {
 		if strings.TrimSpace(cdpEndpoint) != "" {
 			return browser.ModeAttach, nil
 		}
+		if !headless {
+			return browser.ModeAuto, nil
+		}
 		return browser.ModeManaged, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported browser mode %q", ui.ErrUnavailable, rawMode)
 	}
+}
+
+func resolveAutoConfig(cfg BrowserConfig, goos string, headless bool, userConfigDir func() (string, error)) browser.Config {
+	configDir, _, _ := resolveBrowserHostDirs(goos, cfg.Env, userConfigDir)
+	var nodeDir string
+	if configDir != "" {
+		nodeDir = filepath.Join(configDir, browserNodeSubdir)
+	}
+	managedProfile := strings.TrimSpace(cfg.ProfileDir)
+	if managedProfile == "" && nodeDir != "" {
+		managedProfile = filepath.Join(nodeDir, "browser-profile")
+	}
+	attachProfile := strings.TrimSpace(cfg.ProfileDir)
+	if attachProfile == "" {
+		attachProfile = defaultAttachProfileDir(goos, cfg.Env, userConfigDir)
+	}
+	bcfg := browser.Config{
+		Mode:              browser.ModeAuto,
+		UserDataDir:       managedProfile,
+		AttachUserDataDir: attachProfile,
+		BridgeStateDir:    nodeDir,
+		CDPEndpoint:       strings.TrimSpace(cfg.CDPEndpoint),
+		Headless:          headless,
+	}
+	if !headless {
+		bcfg.PresenceLabel = browserPresenceLabel
+		bcfg.PresenceColor = browserPresenceColor
+	}
+	return bcfg
 }
 
 func resolveAttachConfig(cfg BrowserConfig, goos string, userConfigDir func() (string, error)) (browser.Config, error) {
@@ -306,18 +419,12 @@ func resolveAttachConfig(cfg BrowserConfig, goos string, userConfigDir func() (s
 	}, nil
 }
 
-func resolveManagedConfig(cfg BrowserConfig, goos string, userConfigDir func() (string, error)) browser.Config {
+func resolveManagedConfig(cfg BrowserConfig, goos string, headless bool, userConfigDir func() (string, error)) browser.Config {
 	profileDir := strings.TrimSpace(cfg.ProfileDir)
-	if profileDir == "" && userConfigDir != nil {
-		if baseDir, err := userConfigDir(); err == nil {
-			if trimmed := strings.TrimSpace(baseDir); trimmed != "" {
-				profileDir = filepath.Join(trimmed, "duq-node", "browser-profile")
-			}
+	if profileDir == "" {
+		if configDir, _, _ := resolveBrowserHostDirs(goos, cfg.Env, userConfigDir); configDir != "" {
+			profileDir = filepath.Join(configDir, browserNodeSubdir, "browser-profile")
 		}
-	}
-	headless := defaultManagedHeadless(goos, cfg.Env)
-	if cfg.Headless != nil {
-		headless = *cfg.Headless
 	}
 	bcfg := browser.Config{
 		Mode:        browser.ModeManaged,
@@ -365,6 +472,9 @@ func defaultAttachProfileDir(goos string, env func(string) (string, bool), userC
 		}
 		return ""
 	case "darwin":
+		if home := lookupEnvTrimmed(env, "HOME"); home != "" {
+			return filepath.Join(home, "Library", "Application Support", chromeVendorDir, chromeAppDir)
+		}
 		if dir != "" {
 			return filepath.Join(dir, chromeVendorDir, chromeAppDir)
 		}
@@ -384,7 +494,7 @@ func defaultAttachProfileDir(goos string, env func(string) (string, bool), userC
 }
 
 func defaultManagedHeadless(goos string, env func(string) (string, bool)) bool {
-	if goos == "windows" {
+	if goos == "windows" || goos == "darwin" {
 		return false
 	}
 	if env == nil {

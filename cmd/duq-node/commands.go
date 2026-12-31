@@ -17,6 +17,7 @@ import (
 	"github.com/duq-ecosystem/duq/internal/programs"
 	"github.com/duq-ecosystem/duq/internal/release"
 	"github.com/duq-ecosystem/duq/pkg/node"
+	"github.com/duq-ecosystem/duq/pkg/node/local"
 )
 
 func (p program) runFlags(ctx context.Context, executable string, args []string) error {
@@ -58,6 +59,7 @@ func (p program) runInstall(ctx context.Context, executable string, args []strin
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument: %s", flags.Arg(0))
 	}
+	p.setupBrowserBridgeOnInstall(executable)
 	dir := *unitDir
 	if *user {
 		if dir == "" {
@@ -141,6 +143,30 @@ func (p program) runUpgrade(ctx context.Context, executable string, args []strin
 	}
 	_, err = fmt.Fprintf(p.out, "upgraded to %s\n", ver)
 	return err
+}
+
+func (p program) setupBrowserBridgeOnInstall(executable string) {
+	if p.open.installBrowserBridge == nil {
+		return
+	}
+	target := executable
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil && resolved != "" {
+		target = resolved
+	}
+	if err := p.open.installBrowserBridge(target, p.env); err != nil && p.err != nil {
+		programs.TellError(p.err, "duq-node: browser-bridge", err)
+	}
+}
+
+func (p program) runBrowserBridge(ctx context.Context) error {
+	in := p.in
+	if in == nil {
+		in = strings.NewReader("")
+	}
+	if p.open.serveBrowserBridge != nil {
+		return p.open.serveBrowserBridge(ctx, p.env, in, p.out)
+	}
+	return local.ServeBrowserBridge(ctx, p.env, in, p.out)
 }
 
 func envWithOptionalFile(base func(string) (string, bool), path string) (func(string) (string, bool), error) {
