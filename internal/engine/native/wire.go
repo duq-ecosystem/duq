@@ -142,19 +142,46 @@ func (d delta) reasoningText() string {
 	return d.Reasoning
 }
 
-// usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens the provider read from its
-// prompt cache, zero when it sends none.
+// usage is the usage of a call; PromptTokensDetails.CachedTokens is the part of PromptTokens read from the prompt
+// cache, cache writes are read from top-level cache_creation_input_tokens, prompt_tokens_details.cache_creation_input_tokens,
+// or OpenRouter's prompt_tokens_details.cache_write_tokens, and CompletionTokensDetails.ReasoningTokens is the reasoning
+// subset of CompletionTokens.
 type usage struct {
-	PromptTokens        int64 `json:"prompt_tokens"`
-	CompletionTokens    int64 `json:"completion_tokens"`
-	PromptTokensDetails struct {
-		CachedTokens int64 `json:"cached_tokens"`
+	PromptTokens             int64 `json:"prompt_tokens"`
+	CompletionTokens         int64 `json:"completion_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	PromptTokensDetails      struct {
+		CachedTokens             int64 `json:"cached_tokens"`
+		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+		CacheWriteTokens         int64 `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
+	CompletionTokensDetails struct {
+		ReasoningTokens int64 `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
 }
 
-// dialog returns the token counts of the usage.
+// dialog returns the token counts of the usage, or dialog.UsageUnavailable when u is nil.
 func (u *usage) dialog() dialog.Usage {
-	return dialog.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheReadInputTokens: u.PromptTokensDetails.CachedTokens}
+	if u == nil {
+		return dialog.Usage{UsageState: dialog.UsageUnavailable}
+	}
+	cacheWrite := u.CacheCreationInputTokens
+	if cacheWrite == 0 {
+		cacheWrite = u.PromptTokensDetails.CacheCreationInputTokens
+	}
+	if cacheWrite == 0 {
+		cacheWrite = u.PromptTokensDetails.CacheWriteTokens
+	}
+	cacheRead := u.PromptTokensDetails.CachedTokens
+	// Trade-off: avoids double-counting inclusive prompt_tokens (OpenAI/OpenRouter), though uncached tokens cannot be inferred if an Anthropic-style proxy sends strictly uncached prompt_tokens smaller than cacheRead+cacheWrite.
+	input := max(u.PromptTokens, cacheRead+cacheWrite)
+	return dialog.Usage{
+		InputTokens:              input,
+		OutputTokens:             u.CompletionTokens,
+		CacheReadInputTokens:     cacheRead,
+		CacheCreationInputTokens: cacheWrite,
+		ReasoningOutputTokens:    u.CompletionTokensDetails.ReasoningTokens,
+	}
 }
 
 // messages returns the messages of a call: the system text, the summary as a user message when there is one, and the

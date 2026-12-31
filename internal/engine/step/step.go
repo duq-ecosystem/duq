@@ -12,7 +12,8 @@ import (
 
 // Timed runs step within timeout. A step that fails once the time limit has ended returns engine.ErrTimeout, unless
 // its caller stopped it (engine.Stopped). The error of a step that fails is joined with the error of stop, when it is
-// set, which stops what the step left running.
+// set, which stops what the step left running. For engine.Reply outcomes, only already-spent Usage is preserved on
+// error or timeout (Message, Session, and Joined are dropped).
 func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.Context) (T, error), stop func() error) (T, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -26,6 +27,14 @@ func Timed[T any](ctx context.Context, timeout time.Duration, step func(context.
 	if stop != nil {
 		err = errors.Join(err, stop())
 	}
-	var none T
-	return none, err
+	return partialOnError(out), err
+}
+
+func partialOnError[T any](out T) T {
+	if r, ok := any(out).(engine.Reply); ok {
+		if partial, ok := any(engine.Reply{Usage: r.Usage}).(T); ok {
+			return partial
+		}
+	}
+	return out
 }

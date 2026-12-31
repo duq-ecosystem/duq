@@ -37,6 +37,9 @@ message Usage {
   int64 input_tokens = 1;
   int64 output_tokens = 2;
   int64 cache_read_input_tokens = 3;
+  int64 cache_creation_input_tokens = 4;
+  int64 reasoning_output_tokens = 5;
+  string usage_state = 6;
 }
 
 // Reply is what a successful model call returns.
@@ -48,9 +51,10 @@ message Reply {
   int32 joined = 4;
 }
 
-// Failure is the text of the error a failed model call ended with.
+// Failure is the text of the error a failed model call ended with and any usage already spent before failing.
 message Failure {
   string text = 1;
+  Usage usage = 2;
 }
 
 // Tool describes one tool offered to the served engine.

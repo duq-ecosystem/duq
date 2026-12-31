@@ -93,7 +93,15 @@ func (p *playback) ended(counted bool) acp.PromptResponse {
 	resp := acp.PromptResponse{StopReason: acp.StopReasonEndTurn}
 	if counted && !p.agent.script.NoUsage {
 		sum := p.sum
-		sum.CachedReadTokens = acp.Ptr(*p.sum.CachedReadTokens)
+		if p.sum.CachedReadTokens != nil {
+			sum.CachedReadTokens = acp.Ptr(*p.sum.CachedReadTokens)
+		}
+		if p.sum.CachedWriteTokens != nil {
+			sum.CachedWriteTokens = acp.Ptr(*p.sum.CachedWriteTokens)
+		}
+		if p.sum.ThoughtTokens != nil {
+			sum.ThoughtTokens = acp.Ptr(*p.sum.ThoughtTokens)
+		}
 		resp.Usage = &sum
 	}
 	return resp
@@ -165,9 +173,21 @@ func (p *playback) count(ctx context.Context, u dialog.Usage) error {
 	if p.agent.script.NoUsage {
 		return nil
 	}
-	p.sum.InputTokens += u.InputTokens - u.CacheReadInputTokens
+	p.sum.InputTokens += u.InputTokens - u.CacheReadInputTokens - u.CacheCreationInputTokens
 	p.sum.OutputTokens += u.OutputTokens
 	*p.sum.CachedReadTokens += u.CacheReadInputTokens
+	if u.CacheCreationInputTokens != 0 {
+		if p.sum.CachedWriteTokens == nil {
+			p.sum.CachedWriteTokens = acp.Ptr[int64](0)
+		}
+		*p.sum.CachedWriteTokens += u.CacheCreationInputTokens
+	}
+	if u.ReasoningOutputTokens != 0 {
+		if p.sum.ThoughtTokens == nil {
+			p.sum.ThoughtTokens = acp.Ptr[int64](0)
+		}
+		*p.sum.ThoughtTokens += u.ReasoningOutputTokens
+	}
 	meta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": p.sum}})
 	if err != nil {
 		return err

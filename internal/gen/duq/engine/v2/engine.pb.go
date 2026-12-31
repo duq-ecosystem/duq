@@ -177,12 +177,15 @@ func (x *Message) GetParts() []*Part {
 
 // Usage is the usage a runtime reports for a call.
 type Usage struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	InputTokens          int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
-	OutputTokens         int64                  `protobuf:"varint,2,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
-	CacheReadInputTokens int64                  `protobuf:"varint,3,opt,name=cache_read_input_tokens,json=cacheReadInputTokens,proto3" json:"cache_read_input_tokens,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	InputTokens              int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens             int64                  `protobuf:"varint,2,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CacheReadInputTokens     int64                  `protobuf:"varint,3,opt,name=cache_read_input_tokens,json=cacheReadInputTokens,proto3" json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInputTokens int64                  `protobuf:"varint,4,opt,name=cache_creation_input_tokens,json=cacheCreationInputTokens,proto3" json:"cache_creation_input_tokens,omitempty"`
+	ReasoningOutputTokens    int64                  `protobuf:"varint,5,opt,name=reasoning_output_tokens,json=reasoningOutputTokens,proto3" json:"reasoning_output_tokens,omitempty"`
+	UsageState               string                 `protobuf:"bytes,6,opt,name=usage_state,json=usageState,proto3" json:"usage_state,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Usage) Reset() {
@@ -234,6 +237,27 @@ func (x *Usage) GetCacheReadInputTokens() int64 {
 		return x.CacheReadInputTokens
 	}
 	return 0
+}
+
+func (x *Usage) GetCacheCreationInputTokens() int64 {
+	if x != nil {
+		return x.CacheCreationInputTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetReasoningOutputTokens() int64 {
+	if x != nil {
+		return x.ReasoningOutputTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetUsageState() string {
+	if x != nil {
+		return x.UsageState
+	}
+	return ""
 }
 
 // Reply is what a successful model call returns.
@@ -306,10 +330,11 @@ func (x *Reply) GetJoined() int32 {
 	return 0
 }
 
-// Failure is the text of the error a failed model call ended with.
+// Failure is the text of the error a failed model call ended with and any usage already spent before failing.
 type Failure struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Usage         *Usage                 `protobuf:"bytes,2,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -349,6 +374,13 @@ func (x *Failure) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *Failure) GetUsage() *Usage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
 }
 
 // Tool describes one tool offered to the served engine.
@@ -1155,18 +1187,23 @@ const file_duq_engine_v2_engine_proto_rawDesc = "" +
 	"\x04data\x18\b \x01(\fR\x04data\"H\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12)\n" +
-	"\x05parts\x18\x02 \x03(\v2\x13.duq.engine.v2.PartR\x05parts\"\x86\x01\n" +
+	"\x05parts\x18\x02 \x03(\v2\x13.duq.engine.v2.PartR\x05parts\"\x9e\x02\n" +
 	"\x05Usage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x125\n" +
-	"\x17cache_read_input_tokens\x18\x03 \x01(\x03R\x14cacheReadInputTokens\"\x97\x01\n" +
+	"\x17cache_read_input_tokens\x18\x03 \x01(\x03R\x14cacheReadInputTokens\x12=\n" +
+	"\x1bcache_creation_input_tokens\x18\x04 \x01(\x03R\x18cacheCreationInputTokens\x126\n" +
+	"\x17reasoning_output_tokens\x18\x05 \x01(\x03R\x15reasoningOutputTokens\x12\x1f\n" +
+	"\vusage_state\x18\x06 \x01(\tR\n" +
+	"usageState\"\x97\x01\n" +
 	"\x05Reply\x120\n" +
 	"\amessage\x18\x01 \x01(\v2\x16.duq.engine.v2.MessageR\amessage\x12*\n" +
 	"\x05usage\x18\x02 \x01(\v2\x14.duq.engine.v2.UsageR\x05usage\x12\x18\n" +
 	"\asession\x18\x03 \x01(\tR\asession\x12\x16\n" +
-	"\x06joined\x18\x04 \x01(\x05R\x06joined\"\x1d\n" +
+	"\x06joined\x18\x04 \x01(\x05R\x06joined\"I\n" +
 	"\aFailure\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"_\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12*\n" +
+	"\x05usage\x18\x02 \x01(\v2\x14.duq.engine.v2.UsageR\x05usage\"_\n" +
 	"\x04Tool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12!\n" +
@@ -1261,27 +1298,28 @@ var file_duq_engine_v2_engine_proto_depIdxs = []int32{
 	0,  // 0: duq.engine.v2.Message.parts:type_name -> duq.engine.v2.Part
 	1,  // 1: duq.engine.v2.Reply.message:type_name -> duq.engine.v2.Message
 	2,  // 2: duq.engine.v2.Reply.usage:type_name -> duq.engine.v2.Usage
-	7,  // 3: duq.engine.v2.ToolResult.blobs:type_name -> duq.engine.v2.ToolBlob
-	1,  // 4: duq.engine.v2.RunStart.messages:type_name -> duq.engine.v2.Message
-	5,  // 5: duq.engine.v2.RunStart.tools:type_name -> duq.engine.v2.Tool
-	9,  // 6: duq.engine.v2.RunRequest.start:type_name -> duq.engine.v2.RunStart
-	8,  // 7: duq.engine.v2.RunRequest.tool_result:type_name -> duq.engine.v2.ToolResult
-	1,  // 8: duq.engine.v2.RunRequest.joining:type_name -> duq.engine.v2.Message
-	1,  // 9: duq.engine.v2.RunResponse.watched:type_name -> duq.engine.v2.Message
-	6,  // 10: duq.engine.v2.RunResponse.tool_call:type_name -> duq.engine.v2.ToolCall
-	3,  // 11: duq.engine.v2.RunResponse.reply:type_name -> duq.engine.v2.Reply
-	4,  // 12: duq.engine.v2.RunResponse.failure:type_name -> duq.engine.v2.Failure
-	14, // 13: duq.engine.v2.GetQuotaResponse.groups:type_name -> duq.engine.v2.QuotaGroup
-	15, // 14: duq.engine.v2.QuotaGroup.buckets:type_name -> duq.engine.v2.QuotaBucket
-	10, // 15: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
-	12, // 16: duq.engine.v2.EngineService.GetQuota:input_type -> duq.engine.v2.GetQuotaRequest
-	11, // 17: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
-	13, // 18: duq.engine.v2.EngineService.GetQuota:output_type -> duq.engine.v2.GetQuotaResponse
-	17, // [17:19] is the sub-list for method output_type
-	15, // [15:17] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	2,  // 3: duq.engine.v2.Failure.usage:type_name -> duq.engine.v2.Usage
+	7,  // 4: duq.engine.v2.ToolResult.blobs:type_name -> duq.engine.v2.ToolBlob
+	1,  // 5: duq.engine.v2.RunStart.messages:type_name -> duq.engine.v2.Message
+	5,  // 6: duq.engine.v2.RunStart.tools:type_name -> duq.engine.v2.Tool
+	9,  // 7: duq.engine.v2.RunRequest.start:type_name -> duq.engine.v2.RunStart
+	8,  // 8: duq.engine.v2.RunRequest.tool_result:type_name -> duq.engine.v2.ToolResult
+	1,  // 9: duq.engine.v2.RunRequest.joining:type_name -> duq.engine.v2.Message
+	1,  // 10: duq.engine.v2.RunResponse.watched:type_name -> duq.engine.v2.Message
+	6,  // 11: duq.engine.v2.RunResponse.tool_call:type_name -> duq.engine.v2.ToolCall
+	3,  // 12: duq.engine.v2.RunResponse.reply:type_name -> duq.engine.v2.Reply
+	4,  // 13: duq.engine.v2.RunResponse.failure:type_name -> duq.engine.v2.Failure
+	14, // 14: duq.engine.v2.GetQuotaResponse.groups:type_name -> duq.engine.v2.QuotaGroup
+	15, // 15: duq.engine.v2.QuotaGroup.buckets:type_name -> duq.engine.v2.QuotaBucket
+	10, // 16: duq.engine.v2.EngineService.Run:input_type -> duq.engine.v2.RunRequest
+	12, // 17: duq.engine.v2.EngineService.GetQuota:input_type -> duq.engine.v2.GetQuotaRequest
+	11, // 18: duq.engine.v2.EngineService.Run:output_type -> duq.engine.v2.RunResponse
+	13, // 19: duq.engine.v2.EngineService.GetQuota:output_type -> duq.engine.v2.GetQuotaResponse
+	18, // [18:20] is the sub-list for method output_type
+	16, // [16:18] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_duq_engine_v2_engine_proto_init() }

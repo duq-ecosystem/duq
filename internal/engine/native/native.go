@@ -76,15 +76,17 @@ func (e *Engine) Step(ctx context.Context, req engine.Request) (engine.Reply, er
 }
 
 // step runs a call without its time limit: completions until one stops, the reply holding the tool parts of the step,
-// the text of the last completion and its usage.
+// the text of the last completion and the accumulated usage across all completions. Errors preserve any usage already
+// reported, or dialog.UsageUnavailable when none arrived yet.
 func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, error) {
+	totalUsage := dialog.Usage{UsageState: dialog.UsageUnavailable}
 	key, err := e.cfg.KeptSecret(ctx)
 	if err != nil {
-		return engine.Reply{}, err
+		return engine.Reply{Usage: totalUsage}, err
 	}
 	offered, err := listTools(ctx, req.Tools)
 	if err != nil {
-		return engine.Reply{}, err
+		return engine.Reply{Usage: totalUsage}, err
 	}
 	msgs := messages(req)
 	written := step.NewWritten(req.Watch)
@@ -100,18 +102,19 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		}
 		call.StreamOptions.IncludeUsage = true
 		resp, err := e.complete(ctx, key, call, written)
+		totalUsage = totalUsage.Add(resp.Usage.dialog())
 		if err != nil {
-			return engine.Reply{}, err
+			return engine.Reply{Usage: totalUsage}, err
 		}
 		choice := resp.Choices[0]
 		stopped, err := finished(choice.FinishReason)
 		if err != nil {
-			return engine.Reply{}, err
+			return engine.Reply{Usage: totalUsage}, err
 		}
 		if stopped {
 			arrived, n := arrivals(req.Joining)
 			if n == 0 {
-				return engine.Reply{Message: written.Message(toolParts...), Usage: resp.Usage.dialog(), Joined: joined}, nil
+				return engine.Reply{Message: written.Message(toolParts...), Usage: totalUsage, Joined: joined}, nil
 			}
 			written.Answered()
 			msgs = append(msgs, message{Role: string(dialog.Assistant), Content: choice.Delta.Content})
@@ -121,7 +124,7 @@ func (e *Engine) step(ctx context.Context, req engine.Request) (engine.Reply, er
 		written.ToolCalled()
 		nextMsgs, parts, err := runToolCalls(ctx, req.Tools, offered, choice.Delta)
 		if err != nil {
-			return engine.Reply{}, err
+			return engine.Reply{Usage: totalUsage}, err
 		}
 		toolParts = append(toolParts, parts...)
 		arrived, n := arrivals(req.Joining)
@@ -189,9 +192,9 @@ func (e *Engine) complete(ctx context.Context, key string, req completionRequest
 	if err != nil {
 		var se statusError
 		if req.hasMedia() && errors.As(err, &se) && isMediaRejectionStatus(se.code) {
-			return chunk{}, mediaUnsupportedError{err: se}
+			return chunk{Usage: resp.Usage}, mediaUnsupportedError{err: se}
 		}
-		return chunk{}, err
+		return chunk{Usage: resp.Usage}, err
 	}
 	if resp.Usage == nil {
 		return chunk{}, engine.ErrNoUsage

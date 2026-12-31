@@ -92,10 +92,10 @@ type contractCase struct {
 // one step of a request whose last message is the user's, with the recording provider of toolstest when the case
 // offers tools, in a bubble of testing/synctest. The messages a model call of the script reads arrive on Request.Joining,
 // which stays open, during the call before it: while its tool runs, or once its text is reported. The usage of a reply is
-// the usage of the last model call of its script.
+// the accumulated usage across all model calls of its script.
 func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.Engine) {
 	t.Helper()
-	first, last := dialog.Usage{InputTokens: 100, OutputTokens: 20, CacheReadInputTokens: 50}, dialog.Usage{InputTokens: 140, OutputTokens: 10, CacheReadInputTokens: 100}
+	first, last := dialog.Usage{InputTokens: 100, OutputTokens: 20, CacheReadInputTokens: 50, CacheCreationInputTokens: 15, ReasoningOutputTokens: 7}, dialog.Usage{InputTokens: 140, OutputTokens: 10, CacheReadInputTokens: 100, CacheCreationInputTokens: 20, ReasoningOutputTokens: 3}
 	reading := []ToolCall{{Name: "read_note", Arguments: json.RawMessage(readNote)}}
 	called := dialog.ToolCalled("", "read_note", json.RawMessage(readNote), "the note", false)
 	failed := errors.New("the journal failed")
@@ -119,7 +119,7 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 		},
 		{
 			// Pipeline: A step with two model calls reports the second call's usage.
-			name:   "a_step_with_two_model_calls_reports_the_second_calls_usage",
+			name:   "a_step_with_two_model_calls_accumulates_their_usage",
 			script: Script{Calls: []Call{{Tools: reading, Usage: first}, {Text: "Done.", Usage: last}}},
 			tools:  notes(1, never), want: engine.Message(false, "", "Done.", called...), calls: 1,
 		},
@@ -157,9 +157,17 @@ func Contract(t *testing.T, newEngine func(t *testing.T, script Script) engine.E
 	for _, c := range append(cases, joiningCases(first, last)...) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { c.run(t, newEngine(t, c.script), last) })
+			synctest.Test(t, func(t *testing.T) { c.run(t, newEngine(t, c.script), sumScriptUsage(c.script)) })
 		})
 	}
+}
+
+func sumScriptUsage(script Script) dialog.Usage {
+	total := dialog.Usage{UsageState: dialog.UsageUnavailable}
+	for _, call := range script.Calls {
+		total = total.Add(call.Usage)
+	}
+	return total
 }
 
 // joiningCases returns the cases of the contract in which messages join the step, whose model calls have the usage first

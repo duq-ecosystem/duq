@@ -58,6 +58,8 @@ type call struct {
 	// replaced are the usages the runtime answered the prompts with that a later one replaced: after each of them it
 	// counts the model calls anew, and after an answer without a usage it goes on counting.
 	replaced []dialog.Usage
+	// replacedCountedLen is len(counted) at the moment the latest replaced prompt was recorded.
+	replacedCountedLen int
 	// ended is set once a model call has ended, until the next one writes or a tool is asked for.
 	ended bool
 	// unread is the error of a usage update the counts could not be read from: the library only logs the error of an
@@ -359,20 +361,24 @@ func messageBlocks(m dialog.Message) []acp.ContentBlock {
 	return promptBlocks(strings.Join(texts, "\n\n"), blobs)
 }
 
-// seedHistoryChunks streams historical prefix chunks into a fresh session with tools disabled before the active prompt.
-func (rt *runtime) seedHistoryChunks(ctx context.Context, session string, chunks []string) error {
+// seedHistoryChunks streams historical prefix chunks into a fresh session with tools disabled before the active prompt
+// and returns the accumulated usage reported across those seeding prompts.
+func (rt *runtime) seedHistoryChunks(ctx context.Context, session string, chunks []string) (dialog.Usage, error) {
+	total := dialog.Usage{UsageState: dialog.UsageUnavailable}
 	for _, chunk := range chunks {
 		c := newCall(session, step.NewWritten(nil))
 		c.forbidTools = true
-		if _, err := rt.prompt(ctx, c, promptBlocks(chunk, nil), nil); err != nil {
-			return err
+		ans, err := rt.prompt(ctx, c, promptBlocks(chunk, nil), nil)
+		total = total.Add(ans.Usage)
+		if err != nil {
+			return total, err
 		}
 	}
-	return nil
+	return total, nil
 }
 
 // prompt has the runtime answer the blocks in the call, with the messages of joining as later prompts, and returns the
-// answer; an error of the connection says what caused it.
+// answer; an error of the connection says what caused it and preserves any usage already reported during the call.
 func (rt *runtime) prompt(ctx context.Context, c *call, blocks []acp.ContentBlock, joining <-chan dialog.Message) (process.Answer, error) {
 	rt.mu.Lock()
 	rt.call = c
@@ -387,7 +393,10 @@ func (rt *runtime) prompt(ctx context.Context, c *call, blocks []acp.ContentBloc
 	}
 	resp, joined, err := rt.converse(ctx, c, blocks, joining)
 	if err != nil {
-		return process.Answer{}, rt.cause(err)
+		rt.mu.Lock()
+		spent := c.total(nil)
+		rt.mu.Unlock()
+		return process.Answer{Usage: spent}, rt.cause(err)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -429,7 +438,7 @@ func (rt *runtime) converse(ctx context.Context, c *call, blocks []acp.ContentBl
 		select {
 		case <-work:
 			if p.prev != nil {
-				rt.replaced(c, p.prev.resp.Usage)
+				rt.replacedAt(c, p.prev.resp.Usage, p.prevCountedLen)
 				p.prev = nil
 			}
 			work = nil
@@ -476,14 +485,15 @@ func (in *nextInput) disarm() {
 // answer of that later one read before the answer of the open one, and the answer of the prompt before open while open
 // has not yet worked.
 type prompts struct {
-	open        int
-	joined      int
-	laterJoined int
-	prevJoined  int
-	later       bool
-	ack         chan<- bool
-	early       *answered
-	prev        *answered
+	open           int
+	joined         int
+	laterJoined    int
+	prevJoined     int
+	later          bool
+	ack            chan<- bool
+	early          *answered
+	prev           *answered
+	prevCountedLen int
 }
 
 func (p *prompts) beginSteer(ack chan<- bool) {
@@ -531,7 +541,7 @@ func (rt *runtime) stepAnswer(
 		return *p.prev, p.prevJoined, true
 	}
 	if a.err == nil && p.prev != nil {
-		rt.replaced(c, p.prev.resp.Usage)
+		rt.replacedAt(c, p.prev.resp.Usage, p.prevCountedLen)
 	}
 	return a, p.joined, true
 }
@@ -563,18 +573,19 @@ func (rt *runtime) openAnswered(
 	}
 	p.replyAck(true)
 	if p.early != nil {
-		rt.replaced(c, a.resp.Usage)
+		rt.replacedAt(c, a.resp.Usage, rt.countedLen(c))
 		return *p.early, p.laterJoined, true
 	}
 	p.open, p.later = p.open+1, false
 	p.prevJoined, p.joined = p.joined, p.laterJoined
 	if !rt.ended(c) {
-		rt.replaced(c, a.resp.Usage)
+		rt.replacedAt(c, a.resp.Usage, rt.countedLen(c))
 		in.arm(c, rt, joining)
 		return answered{}, 0, false
 	}
 	clearWork(c.work)
 	p.prev = &a
+	p.prevCountedLen = rt.countedLen(c)
 	*work = c.work
 	return answered{}, 0, false
 }
@@ -587,62 +598,86 @@ func clearWork(ch <-chan struct{}) {
 	}
 }
 
-// replaced records the usage, nil for none, with which the runtime answered a prompt of the call that a later one
-// replaced; that answer ends nothing, whatever its stop reason.
-func (rt *runtime) replaced(c *call, reported *acp.Usage) {
+func (rt *runtime) countedLen(c *call) int {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return len(c.counted)
+}
+
+// replacedAt records the usage, nil for none, with which the runtime answered a prompt of the call that a later one
+// replaced, along with the len(c.counted) boundary when that prompt ended; that answer ends nothing, whatever its stop
+// reason.
+func (rt *runtime) replacedAt(c *call, reported *acp.Usage, countedLen int) {
 	if reported == nil {
 		return
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	c.replaced = append(c.replaced, usage(reported))
+	c.replacedCountedLen = countedLen
 }
 
 // answer returns the answer of the call that the runtime ended with resp, joined messages after its first prompt.
+// Usage accumulates every replaced prompt whose counter reset plus the final prompt's cumulative usage (without
+// subtracting earlier model calls in the step). Errors preserve any usage already reported in the step.
 func (c *call) answer(resp acp.PromptResponse, joined int) (process.Answer, error) {
+	spent := c.total(resp.Usage)
 	switch {
 	case resp.StopReason == acp.StopReasonMaxTokens:
-		return process.Answer{}, engine.ErrCutOff
+		return process.Answer{Usage: spent}, engine.ErrCutOff
 	case resp.StopReason == acp.StopReasonRefusal:
-		return process.Answer{}, engine.ErrRefused
+		return process.Answer{Usage: spent}, engine.ErrRefused
 	case resp.Usage == nil && strings.HasPrefix(strings.TrimSpace(c.lastChunk), failureMark):
-		return process.Answer{}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
+		return process.Answer{Usage: spent}, fmt.Errorf("%w The Antigravity CLI said: %s", engine.ErrNoUsage, strings.TrimSpace(c.lastChunk))
 	case resp.Usage == nil:
-		return process.Answer{}, engine.ErrNoUsage
+		return process.Answer{Usage: spent}, engine.ErrNoUsage
 	case c.unread != nil:
-		return process.Answer{}, c.unread
+		return process.Answer{Usage: spent}, c.unread
 	}
-	sum, before := usage(resp.Usage), c.before()
-	return process.Answer{Joined: joined, Usage: dialog.Usage{
-		InputTokens:          sum.InputTokens - before.InputTokens,
-		OutputTokens:         sum.OutputTokens - before.OutputTokens,
-		CacheReadInputTokens: sum.CacheReadInputTokens - before.CacheReadInputTokens,
-	}}, nil
+	return process.Answer{Joined: joined, Usage: spent}, nil
 }
 
-// before returns the usage the runtime had counted before the last model call: the one it reported before the last, or
-// nothing when it began to count anew after it. The counts only grow until then, so each usage of a replaced prompt is
-// the first one reported equal to it after the replaced prompt before.
-func (c *call) before() dialog.Usage {
-	var before dialog.Usage
-	replaced := c.replaced
-	for _, counted := range c.counted[:max(len(c.counted)-1, 0)] {
-		before = counted
-		if len(replaced) > 0 && counted == replaced[0] {
-			before, replaced = dialog.Usage{}, replaced[1:]
-		}
+// total sums all replaced prompts whose counters reset plus final (when non-nil) or the latest unflushed turnUsage
+// snapshot (when final is nil, e.g. on a late failure). Returns dialog.UsageUnavailable when no usage was reported.
+func (c *call) total(final *acp.Usage) dialog.Usage {
+	sum := dialog.Usage{UsageState: dialog.UsageUnavailable}
+	for _, r := range c.replaced {
+		sum = sum.Add(r)
 	}
-	return before
+	if final != nil {
+		sum = sum.Add(usage(final))
+	} else if u, ok := c.unflushedCounted(); ok {
+		sum = sum.Add(u)
+	}
+	return sum
 }
 
-// usage returns the usage the runtime reports: its input tokens leave out what it read from its cache, so the input is
-// the two together; the cache count is its cache read tokens.
+// unflushedCounted returns the latest turnUsage snapshot recorded after c.replacedCountedLen, so a failed final prompt
+// still preserves tokens from completed model calls without double-counting replaced prompts.
+func (c *call) unflushedCounted() (dialog.Usage, bool) {
+	if len(c.counted) <= c.replacedCountedLen {
+		return dialog.Usage{}, false
+	}
+	return c.counted[len(c.counted)-1], true
+}
+
+// usage returns the usage the runtime reports: its input tokens leave out what it read from and wrote to its cache, so
+// InputTokens is the three together; ThoughtTokens is a subset of OutputTokens and is never added to it again.
 func usage(u *acp.Usage) dialog.Usage {
+	if u == nil {
+		return dialog.Usage{UsageState: dialog.UsageUnavailable}
+	}
 	got := dialog.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
 	if u.CachedReadTokens != nil {
 		got.CacheReadInputTokens = *u.CachedReadTokens
 	}
-	got.InputTokens += got.CacheReadInputTokens
+	if u.CachedWriteTokens != nil {
+		got.CacheCreationInputTokens = *u.CachedWriteTokens
+	}
+	if u.ThoughtTokens != nil {
+		got.ReasoningOutputTokens = *u.ThoughtTokens
+	}
+	got.InputTokens += got.CacheReadInputTokens + got.CacheCreationInputTokens
 	return got
 }
 

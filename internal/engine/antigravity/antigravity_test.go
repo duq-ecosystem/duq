@@ -210,10 +210,10 @@ func TestAStepIsTheAnswerOfThePromptOrTheFailureItNames(t *testing.T) {
 			name: "no_text_the_application_decides_on", agent: &acpAgent{response: answered},
 			want: engine.Reply{Message: engine.Message(false, "", ""), Usage: dialog.Usage{InputTokens: 2200, OutputTokens: 50, CacheReadInputTokens: 1000}, Session: "s1"},
 		},
-		{name: "cut_off", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, err: engine.ErrCutOff},
-		{name: "refused", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, err: engine.ErrRefused},
+		{name: "cut_off", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonMaxTokens}}, want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, err: engine.ErrCutOff},
+		{name: "refused", agent: &acpAgent{response: acp.PromptResponse{StopReason: acp.StopReasonRefusal}}, want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, err: engine.ErrRefused},
 		{name: "failed_session", agent: &acpAgent{opened: sessionErr}, text: "the runtime failed: \"details\""},
-		{name: "exit", agent: &acpAgent{exits: true}, text: "the engine exited: "},
+		{name: "exit", agent: &acpAgent{exits: true}, want: engine.Reply{Usage: dialog.Usage{UsageState: dialog.UsageUnavailable}}, text: "the engine exited: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -683,4 +683,156 @@ func TestPipelineAntigravitySeedsAFreshACPSessionLargerThanOnePromptRPCInChunks(
 	if reconstructed.Len() <= maxPromptBytes {
 		t.Errorf("reconstructed transcript len = %d; want > %d", reconstructed.Len(), maxPromptBytes)
 	}
+	n := int64(len(a.prompts))
+	wantUsage := dialog.Usage{InputTokens: 2200 * n, OutputTokens: 50 * n, CacheReadInputTokens: 1000 * n}
+	if reply.Usage != wantUsage {
+		t.Errorf("seeded step usage = %+v; want %+v across %d prompts", reply.Usage, wantUsage, n)
+	}
+}
+
+func TestAntigravityUsageDetailsAndPartialErrorPreservation(t *testing.T) {
+	t.Parallel()
+	t.Run("usage_mapping", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			in   *acp.Usage
+			want dialog.Usage
+		}{
+			{name: "nil", in: nil, want: dialog.Usage{UsageState: dialog.UsageUnavailable}},
+			{
+				name: "cache_read_write_and_thought",
+				in: &acp.Usage{
+					InputTokens:       100,
+					OutputTokens:      80,
+					CachedReadTokens:  acp.Ptr[int64](400),
+					CachedWriteTokens: acp.Ptr[int64](50),
+					ThoughtTokens:     acp.Ptr[int64](30),
+				},
+				want: dialog.Usage{
+					InputTokens:              550,
+					OutputTokens:             80,
+					CacheReadInputTokens:     400,
+					CacheCreationInputTokens: 50,
+					ReasoningOutputTokens:    30,
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := usage(tc.in); got != tc.want {
+					t.Errorf("usage(%+v) = %+v; want %+v", tc.in, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("total_deduplicates_replaced_by_index_and_preserves_unflushed_counted", func(t *testing.T) {
+		t.Parallel()
+		// Deliberately make counted[0] differ from replaced[0] to prove deduplication uses replacedCountedLen rather than value equality.
+		replaced := &acp.Usage{InputTokens: 105, OutputTokens: 22, CachedReadTokens: acp.Ptr[int64](50), CachedWriteTokens: acp.Ptr[int64](10), ThoughtTokens: acp.Ptr[int64](5)}
+		staleTurn := &acp.Usage{InputTokens: 100, OutputTokens: 20, CachedReadTokens: acp.Ptr[int64](50), CachedWriteTokens: acp.Ptr[int64](10), ThoughtTokens: acp.Ptr[int64](5)}
+		inFlight := &acp.Usage{InputTokens: 40, OutputTokens: 12, CachedReadTokens: acp.Ptr[int64](20), ThoughtTokens: acp.Ptr[int64](3)}
+		c := newCall("s1", nil)
+		c.replaced = []dialog.Usage{usage(replaced)}
+		c.replacedCountedLen = 1
+		c.counted = []dialog.Usage{usage(staleTurn)}
+		wantOnlyReplaced := dialog.Usage{InputTokens: 165, OutputTokens: 22, CacheReadInputTokens: 50, CacheCreationInputTokens: 10, ReasoningOutputTokens: 5}
+		if got := c.total(nil); got != wantOnlyReplaced {
+			t.Errorf("c.total(nil) without unflushed = %+v; want %+v", got, wantOnlyReplaced)
+		}
+		c.counted = append(c.counted, usage(inFlight))
+		want := dialog.Usage{InputTokens: 225, OutputTokens: 34, CacheReadInputTokens: 70, CacheCreationInputTokens: 10, ReasoningOutputTokens: 8}
+		if got := c.total(nil); got != want {
+			t.Errorf("c.total(nil) with unflushed = %+v; want %+v", got, want)
+		}
+		final := &acp.Usage{InputTokens: 70, OutputTokens: 15, CachedReadTokens: acp.Ptr[int64](30)}
+		wantFinal := dialog.Usage{InputTokens: 265, OutputTokens: 37, CacheReadInputTokens: 80, CacheCreationInputTokens: 10, ReasoningOutputTokens: 5}
+		if got := c.total(final); got != wantFinal {
+			t.Errorf("c.total(final) = %+v; want %+v", got, wantFinal)
+		}
+	})
+
+	t.Run("seed_chunk_unavailable_before_valid_chunk", func(t *testing.T) {
+		t.Parallel()
+		seed := dialog.Usage{UsageState: dialog.UsageUnavailable}
+		valid := dialog.Usage{InputTokens: 300, OutputTokens: 10, CacheCreationInputTokens: 40, ReasoningOutputTokens: 4}
+		if got := seed.Add(valid); got != valid {
+			t.Errorf("unavailable.Add(valid) = %+v; want %+v", got, valid)
+		}
+		a := &acpAgent{prompt: func(_ context.Context, n int, _ acp.PromptRequest) (acp.PromptResponse, error) {
+			if n == 0 {
+				return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: &acp.Usage{}}, nil
+			}
+			return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: &acp.Usage{
+				InputTokens: 260, OutputTokens: 10, CachedWriteTokens: acp.Ptr[int64](40), ThoughtTokens: acp.Ptr[int64](4),
+			}}, nil
+		}}
+		e, _ := served(t, a)
+		largeTurn := strings.Repeat("a", 180_000) + "\n"
+		req := engine.Request{
+			System: "System.",
+			Messages: []dialog.Message{
+				dialog.TextMessage(dialog.User, largeTurn),
+				dialog.TextMessage(dialog.Assistant, largeTurn),
+				dialog.TextMessage(dialog.User, "last"),
+			},
+		}
+		reply, err := e.Step(t.Context(), req)
+		want := dialog.Usage{InputTokens: 600, OutputTokens: 20, CacheCreationInputTokens: 80, ReasoningOutputTokens: 8}
+		if err != nil || reply.Usage != want {
+			t.Errorf("Step() = %+v, %v; want usage %+v, nil", reply.Usage, err, want)
+		}
+	})
+
+	t.Run("seed_chunk_failure_preserves_prior_chunk_usage", func(t *testing.T) {
+		t.Parallel()
+		a := &acpAgent{prompt: func(_ context.Context, n int, _ acp.PromptRequest) (acp.PromptResponse, error) {
+			if n == 0 {
+				return acp.PromptResponse{StopReason: acp.StopReasonEndTurn, Usage: &acp.Usage{
+					InputTokens: 300, OutputTokens: 10, CachedWriteTokens: acp.Ptr[int64](40), ThoughtTokens: acp.Ptr[int64](4),
+				}}, nil
+			}
+			return acp.PromptResponse{}, acp.NewRequestError(-32603, "seed boom", nil)
+		}}
+		e, _ := served(t, a)
+		largeTurn := strings.Repeat("a", 180_000) + "\n"
+		req := engine.Request{
+			System: "System.",
+			Messages: []dialog.Message{
+				dialog.TextMessage(dialog.User, largeTurn),
+				dialog.TextMessage(dialog.Assistant, largeTurn),
+				dialog.TextMessage(dialog.User, "last"),
+			},
+		}
+		reply, err := e.Step(t.Context(), req)
+		want := dialog.Usage{InputTokens: 340, OutputTokens: 10, CacheCreationInputTokens: 40, ReasoningOutputTokens: 4}
+		if err == nil || reply.Usage != want {
+			t.Errorf("Step() = %+v, %v; want usage %+v and error", reply.Usage, err, want)
+		}
+	})
+
+	t.Run("prompt_error_after_turn_usage_preserves_usage", func(t *testing.T) {
+		t.Parallel()
+		turn := acp.Usage{InputTokens: 200, OutputTokens: 15, CachedReadTokens: acp.Ptr[int64](100), ThoughtTokens: acp.Ptr[int64](6)}
+		turnMeta, err := acp.NewMeta(map[string]any{"antigravity": map[string]acp.Usage{"turnUsage": turn}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var a *acpAgent
+		a = &acpAgent{prompt: func(ctx context.Context, _ int, req acp.PromptRequest) (acp.PromptResponse, error) {
+			if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{
+				SessionId: req.SessionId, Update: acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Meta: turnMeta}},
+			}); err != nil {
+				return acp.PromptResponse{}, err
+			}
+			return acp.PromptResponse{}, acp.NewRequestError(-32603, "dropped", nil)
+		}}
+		e, _ := served(t, a)
+		reply, err := e.Step(t.Context(), conversation)
+		want := dialog.Usage{InputTokens: 300, OutputTokens: 15, CacheReadInputTokens: 100, ReasoningOutputTokens: 6}
+		if err == nil || reply.Usage != want {
+			t.Errorf("Step() = %+v, %v; want usage %+v and error", reply.Usage, err, want)
+		}
+	})
 }

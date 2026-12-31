@@ -113,3 +113,22 @@ func TestAStepEndsWithTheErrorOfTheEndThatCameFirstAndStopsWhatItLeftRunning(t *
 		})
 	}
 }
+
+func TestTimedPreservesOnlyUsageOnTimeoutOrError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		wantUsage := dialog.Usage{InputTokens: 120, OutputTokens: 30, CacheReadInputTokens: 80, CacheCreationInputTokens: 10, ReasoningOutputTokens: 5}
+		got, err := step.Timed(t.Context(), time.Second, func(ctx context.Context) (engine.Reply, error) {
+			<-ctx.Done()
+			return engine.Reply{
+				Message: dialog.TextMessage(dialog.Assistant, "should be dropped"),
+				Usage:   wantUsage,
+				Session: "s1",
+				Joined:  2,
+			}, nil
+		}, nil)
+		if !errors.Is(err, engine.ErrTimeout) || !reflect.DeepEqual(got, engine.Reply{Usage: wantUsage}) {
+			t.Errorf("Timed() = %+v, %v; want only Usage %+v and ErrTimeout", got, err, wantUsage)
+		}
+	})
+}

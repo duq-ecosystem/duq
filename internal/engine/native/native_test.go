@@ -123,7 +123,9 @@ func scripted(t *testing.T, script enginetest.Script) *provider {
 			u := call.Usage
 			chunks = append(chunks, map[string]any{"choices": []any{}, "usage": map[string]any{
 				"prompt_tokens": u.InputTokens, "completion_tokens": u.OutputTokens,
-				"prompt_tokens_details": map[string]any{"cached_tokens": u.CacheReadInputTokens},
+				"cache_creation_input_tokens": u.CacheCreationInputTokens,
+				"prompt_tokens_details":       map[string]any{"cached_tokens": u.CacheReadInputTokens},
+				"completion_tokens_details":   map[string]any{"reasoning_tokens": u.ReasoningOutputTokens},
 			}})
 		}
 		lines := make([]string, len(chunks))
@@ -523,7 +525,7 @@ func TestNativeEngineExecutesMultipleToolCallsInOrder(t *testing.T) {
 			{Type: dialog.ToolResponse, ID: "c2", Name: "second", Content: "two", IsError: true},
 			{Type: dialog.Text, Content: "All set."},
 		}},
-		Usage: dialog.Usage{InputTokens: 30, OutputTokens: 6, CacheReadInputTokens: 15},
+		Usage: dialog.Usage{InputTokens: 60, OutputTokens: 15, CacheReadInputTokens: 25},
 	}
 	if !reflect.DeepEqual(reply, wantReply) {
 		t.Errorf("Step(go) = %+v; want %+v", reply, wantReply)
@@ -870,5 +872,181 @@ func TestNativeEngineToolCallErrorCancelsSiblingCall(t *testing.T) {
 		if err == nil {
 			t.Fatal("Step(fail) = nil; want error")
 		}
+	})
+}
+
+func TestNativeUsageParsingAndMultiStepAccumulation(t *testing.T) {
+	t.Parallel()
+	t.Run("single_call_fields", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name      string
+			usageJSON string
+			want      dialog.Usage
+		}{
+			{
+				name:      "inclusive_prompt_top_level_cache_write_and_reasoning",
+				usageJSON: `{"prompt_tokens":1200,"completion_tokens":80,"cache_creation_input_tokens":150,"prompt_tokens_details":{"cached_tokens":900},"completion_tokens_details":{"reasoning_tokens":35}}`,
+				want:      dialog.Usage{InputTokens: 1200, OutputTokens: 80, CacheReadInputTokens: 900, CacheCreationInputTokens: 150, ReasoningOutputTokens: 35},
+			},
+			{
+				name:      "nested_cache_creation_when_top_level_zero",
+				usageJSON: `{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":200,"cache_creation_input_tokens":100},"completion_tokens_details":{"reasoning_tokens":8}}`,
+				want:      dialog.Usage{InputTokens: 500, OutputTokens: 20, CacheReadInputTokens: 200, CacheCreationInputTokens: 100, ReasoningOutputTokens: 8},
+			},
+			{
+				name:      "top_level_cache_creation_takes_precedence_over_nested",
+				usageJSON: `{"prompt_tokens":500,"completion_tokens":20,"cache_creation_input_tokens":120,"prompt_tokens_details":{"cached_tokens":200,"cache_creation_input_tokens":999,"cache_write_tokens":888}}`,
+				want:      dialog.Usage{InputTokens: 500, OutputTokens: 20, CacheReadInputTokens: 200, CacheCreationInputTokens: 120},
+			},
+			{
+				name:      "nested_cache_creation_takes_precedence_over_openrouter_cache_write",
+				usageJSON: `{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":200,"cache_creation_input_tokens":110,"cache_write_tokens":777}}`,
+				want:      dialog.Usage{InputTokens: 500, OutputTokens: 20, CacheReadInputTokens: 200, CacheCreationInputTokens: 110},
+			},
+			{
+				name:      "openrouter_cache_write_tokens",
+				usageJSON: `{"prompt_tokens":500,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":200,"cache_write_tokens":90},"completion_tokens_details":{"reasoning_tokens":6}}`,
+				want:      dialog.Usage{InputTokens: 500, OutputTokens: 20, CacheReadInputTokens: 200, CacheCreationInputTokens: 90, ReasoningOutputTokens: 6},
+			},
+			{
+				name:      "clamps_input_to_cache_read_plus_cache_write_without_double_count",
+				usageJSON: `{"prompt_tokens":20,"completion_tokens":15,"cache_creation_input_tokens":100,"prompt_tokens_details":{"cached_tokens":1000}}`,
+				want:      dialog.Usage{InputTokens: 1100, OutputTokens: 15, CacheReadInputTokens: 1000, CacheCreationInputTokens: 100},
+			},
+			{
+				name:      "explicit_zero_usage_keeps_empty_state",
+				usageJSON: `{"prompt_tokens":0,"completion_tokens":0}`,
+				want:      dialog.Usage{},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				p := &provider{bodies: []string{stream(answered("ok", "stop"), `{"choices":[],"usage":`+tc.usageJSON+`}`)}}
+				reply, err := step(t, p, asked("hi", nil))
+				if err != nil || reply.Usage != tc.want {
+					t.Errorf("Step() usage = %+v, %v; want %+v, nil", reply.Usage, err, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("multi_iteration_including_joining_and_explicit_zero", func(t *testing.T) {
+		t.Parallel()
+		p := &provider{bodies: []string{
+			stream(
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+				`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"cache_creation_input_tokens":30,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens_details":{"reasoning_tokens":7}}}`,
+			),
+			stream(
+				answered("first", "stop"),
+				`{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}`,
+			),
+			stream(
+				answered("second", "stop"),
+				`{"choices":[],"usage":{"prompt_tokens":250,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":100,"cache_creation_input_tokens":60},"completion_tokens_details":{"reasoning_tokens":13}}}`,
+			),
+		}}
+		joining := make(chan dialog.Message, 1)
+		req := asked("go", reading())
+		req.Joining = joining
+		req.Watch = func(m dialog.Message) {
+			if m.Text() == "first" && len(joining) == 0 {
+				joining <- dialog.TextMessage(dialog.User, "more")
+			}
+		}
+		reply, err := step(t, p, req)
+		want := dialog.Usage{InputTokens: 350, OutputTokens: 70, CacheReadInputTokens: 140, CacheCreationInputTokens: 90, ReasoningOutputTokens: 20}
+		if err != nil || reply.Usage != want || reply.Joined != 1 {
+			t.Errorf("Step() = %+v, %v; want usage %+v and joined 1", reply, err, want)
+		}
+	})
+
+	t.Run("explicit_zero_across_two_rounds_is_not_marked_unavailable", func(t *testing.T) {
+		t.Parallel()
+		p := &provider{bodies: []string{
+			stream(
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+				`{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}`,
+			),
+			stream(
+				answered("done", "stop"),
+				`{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}`,
+			),
+		}}
+		reply, err := step(t, p, asked("go", reading()))
+		if err != nil || reply.Usage != (dialog.Usage{}) {
+			t.Errorf("Step() usage = %+v, %v; want zero UsageState=\"\", nil", reply.Usage, err)
+		}
+	})
+
+	t.Run("first_round_error_reports_unavailable", func(t *testing.T) {
+		t.Parallel()
+		p := &provider{status: http.StatusInternalServerError, bodies: []string{`{"error":{"message":"boom"}}`}}
+		reply, err := step(t, p, asked("hi", nil))
+		want := dialog.Usage{UsageState: dialog.UsageUnavailable}
+		if err == nil || reply.Usage != want {
+			t.Errorf("Step() = %+v, %v; want usage %+v and error", reply.Usage, err, want)
+		}
+	})
+
+	t.Run("late_error_preserves_prior_usage", func(t *testing.T) {
+		t.Parallel()
+		round1Usage := dialog.Usage{InputTokens: 100, OutputTokens: 20, CacheReadInputTokens: 40, CacheCreationInputTokens: 30, ReasoningOutputTokens: 5}
+		round1 := stream(
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"cache_creation_input_tokens":30,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens_details":{"reasoning_tokens":5}}}`,
+		)
+		round2Usage := dialog.Usage{InputTokens: 50, OutputTokens: 10}
+		for _, tc := range []struct {
+			name      string
+			statuses  []int
+			round2    string
+			wantUsage dialog.Usage
+			wantErr   error
+		}{
+			{
+				name:      "http_500",
+				statuses:  []int{http.StatusOK, http.StatusInternalServerError},
+				round2:    `{"error":{"message":"boom"}}`,
+				wantUsage: round1Usage,
+			},
+			{
+				name:      "finish_length",
+				round2:    stream(answered("cut", "length"), `{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":10}}`),
+				wantUsage: round1Usage.Add(round2Usage),
+				wantErr:   engine.ErrCutOff,
+			},
+			{
+				name:      "no_usage_on_round_2",
+				round2:    stream(answered("hi", "stop")),
+				wantUsage: round1Usage,
+				wantErr:   engine.ErrNoUsage,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				p := &provider{statuses: tc.statuses, bodies: []string{round1, tc.round2}}
+				reply, err := step(t, p, asked("go", reading()))
+				if err == nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
+					t.Fatalf("Step() err = %v; want %v (non-nil)", err, tc.wantErr)
+				}
+				if reply.Usage != tc.wantUsage {
+					t.Errorf("Step() partial usage = %+v; want %+v", reply.Usage, tc.wantUsage)
+				}
+			})
+		}
+
+		t.Run("tool_call_error", func(t *testing.T) {
+			t.Parallel()
+			mem := toolstest.New()
+			mem.Add(tools.Tool{Name: "read"}, func(context.Context, json.RawMessage) (tools.Result, error) {
+				return tools.Result{}, errors.New("boom")
+			})
+			reply, err := step(t, &provider{bodies: []string{round1}}, asked("go", mem))
+			if err == nil || reply.Usage != round1Usage {
+				t.Errorf("Step() = %+v, %v; want usage %+v and error", reply.Usage, err, round1Usage)
+			}
+		})
 	})
 }

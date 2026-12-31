@@ -62,10 +62,10 @@ func (k *Kept[R]) Run(ctx context.Context, req engine.Request, run func(context.
 		answer, err := run(running, offer, written)
 		parts, failed := k.bridge.Taken()
 		if failed != nil {
-			return engine.Reply{}, failed
+			return engine.Reply{Usage: answer.Usage}, failed
 		}
 		if err != nil {
-			return engine.Reply{}, err
+			return engine.Reply{Usage: answer.Usage}, err
 		}
 		return engine.Reply{Message: written.Message(parts...), Usage: answer.Usage, Session: answer.Session, Joined: answer.Joined}, nil
 	}, k.Stop)

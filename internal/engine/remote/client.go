@@ -59,7 +59,7 @@ func NewClient(conn *grpc.ClientConn, downAfter time.Duration) *Client {
 func (c *Client) Step(ctx context.Context, req engine.Request) (engine.Reply, error) {
 	reply, err := c.run(ctx, req)
 	if err != nil {
-		return engine.Reply{}, engine.Stopped(ctx, err)
+		return engine.Reply{Usage: reply.Usage}, engine.Stopped(ctx, err)
 	}
 	return reply, nil
 }
@@ -130,7 +130,7 @@ func (c *Client) run(ctx context.Context, req engine.Request) (engine.Reply, err
 	defer func() { stop(); cancel(); <-forwarded }()
 	reply, err := stream.receive(ctx, cancel, req)
 	if err != nil {
-		return engine.Reply{}, err
+		return engine.Reply{Usage: reply.Usage}, err
 	}
 	stop()
 	<-forwarded
@@ -239,7 +239,7 @@ func (s *clientStream) receive(ctx context.Context, cancelRun context.CancelFunc
 		case *enginev2.RunResponse_ToolCall:
 			runner.start(stepCtx, event.ToolCall)
 		case *enginev2.RunResponse_Failure:
-			return engine.Reply{}, runner.abort(errors.New(event.Failure.GetText()))
+			return engine.Reply{Usage: fromUsage(event.Failure.GetUsage())}, runner.abort(errors.New(event.Failure.GetText()))
 		case *enginev2.RunResponse_Reply:
 			if err := runner.wait(); err != nil {
 				return engine.Reply{}, err

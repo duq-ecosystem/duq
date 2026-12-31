@@ -123,7 +123,7 @@ func TestAStepIsTheReplyOfItsAnswerOrItsError(t *testing.T) {
 		{name: "answer", provider: toolstest.New(), ran: true, want: engine.Reply{
 			Message: engine.Message(true, "thinking", "Hello."), Usage: answer.Usage, Session: "s",
 		}},
-		{name: "failed_step", provider: toolstest.New(), err: failed, ran: true, failed: true},
+		{name: "failed_step", provider: toolstest.New(), err: failed, ran: true, failed: true, want: engine.Reply{Usage: answer.Usage}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

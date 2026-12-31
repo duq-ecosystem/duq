@@ -43,7 +43,7 @@ func TestARecordedAnswerOfTheCLIIsTheReply(t *testing.T) {
 			recording: "resumed", session: answeredSession, flag: "--resume",
 			want: engine.Reply{
 				Message: engine.Message(true, "I'm reading that the user wants the word \"two\" back, and the system wants exactly that wording with nothing extra.\n\n", "Two"),
-				Usage:   dialog.Usage{InputTokens: 448, OutputTokens: 30}, Session: answeredSession,
+				Usage:   dialog.Usage{InputTokens: 448, OutputTokens: 30, ReasoningOutputTokens: 26}, Session: answeredSession,
 			},
 		},
 	} {
@@ -77,7 +77,7 @@ func TestTheRecordedCLIAnswersASecondMessageInTheProcessOfTheFirst(t *testing.T)
 
 	want := []engine.Reply{
 		{Message: engine.Message(false, "", "one"), Usage: dialog.Usage{InputTokens: 436, OutputTokens: 3}, Session: keptSession},
-		{Message: engine.Message(true, "I'm going to answer with the word \"two.\"\n\n", "two"), Usage: dialog.Usage{InputTokens: 448, OutputTokens: 18}, Session: keptSession},
+		{Message: engine.Message(true, "I'm going to answer with the word \"two.\"\n\n", "two"), Usage: dialog.Usage{InputTokens: 448, OutputTokens: 18, ReasoningOutputTokens: 15}, Session: keptSession},
 	}
 	if got := []engine.Reply{first, second}; err != nil || !reflect.DeepEqual(got, want) || len(*commands) != 1 {
 		t.Errorf("two steps on the recording = %+v, %v after %d starts; want %+v, nil after one start", got, err, len(*commands), want)
@@ -113,11 +113,11 @@ func TestRecordedMessagesThatJoinAStepAreReadAndCounted(t *testing.T) {
 	}{
 		{
 			recording: "joined-tool", begins: "MANGO: React's reconciler", ends: "like the DOM. PINEAPPLE",
-			usage: dialog.Usage{InputTokens: 3112, OutputTokens: 105, CacheReadInputTokens: 2684},
+			usage: dialog.Usage{InputTokens: 5703, OutputTokens: 198, CacheReadInputTokens: 5273, CacheCreationInputTokens: 424, ReasoningOutputTokens: 35},
 		},
 		{
 			recording: "joined-answer", begins: "**The Sea**\n\nThe sea is the oldest storyteller", ends: ".\n\nParis.\n\nRome.",
-			usage: dialog.Usage{InputTokens: 2811, OutputTokens: 11, CacheReadInputTokens: 2565},
+			usage: dialog.Usage{InputTokens: 5379, OutputTokens: 228, CacheReadInputTokens: 2565, CacheCreationInputTokens: 2808},
 		},
 	} {
 		t.Run(c.recording, func(t *testing.T) {
@@ -179,7 +179,8 @@ func TestARecordedCLIEndedWhileTheModelWritesFailsTheStep(t *testing.T) {
 
 	reply, err := e.Step(t.Context(), hello)
 
-	if !errors.Is(err, errNoResult) {
-		t.Errorf("Step on the recording = %+v, %v; want %v", reply, err, errNoResult)
+	wantUsage := dialog.Usage{InputTokens: 445, OutputTokens: 8}
+	if !errors.Is(err, errNoResult) || reply.Usage != wantUsage {
+		t.Errorf("Step on the recording = %+v, %v; want usage %+v and %v", reply, err, wantUsage, errNoResult)
 	}
 }
