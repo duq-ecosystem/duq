@@ -499,7 +499,7 @@ func (tr *turns) deliverAnswer(ctx context.Context, t *turn) error {
 	if vs, ok := ch.(channel.VoiceSender); ok && tr.spoken(t) {
 		return tr.deliverVoice(ctx, t, vs, text)
 	}
-	if t.input.Channel == "node" && tr.replyModality(t) == "text" {
+	if t.input.Channel == "node" && t.input.Modality == "text" {
 		return tr.markDelivered(ctx, t)
 	}
 	if t.parts == 0 && t.isGroupChat() && t.input.MessageID != "" {

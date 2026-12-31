@@ -283,6 +283,7 @@ func TestNodeTextTurnMediaAndExtractTurnMedia(t *testing.T) {
 	var seenPrompt string
 	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
 		seenPrompt = req.Messages[len(req.Messages)-1].Text()
+		speech.SetReplyMode(ctx, "voice")
 		res, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"out.txt","content":"reply-file"}`))
 		if callErr != nil || res.IsError {
 			t.Errorf("send_file on node = (%+v, %v)", res, callErr)
@@ -345,7 +346,7 @@ func TestNodeTextTurnMediaAndExtractTurnMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(seenPrompt, "[channel: node/laptop, modality: text, reply_modes: text,voice]\nsee clip") {
+	if !strings.HasPrefix(seenPrompt, "[channel: node/laptop, modality: text]\nsee clip") {
 		t.Fatalf("seenPrompt = %q", seenPrompt)
 	}
 	// Silent text turn on node must not trigger ch.Send (no unprompted TTS).
