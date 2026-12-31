@@ -43,8 +43,14 @@ func newScreenWithOpen(open func() (desktop.Driver, error), hud *host.HudServer)
 	}
 }
 
-// ScreenWindows lists open desktop windows, optionally focusing FocusWindowID first.
+// ScreenWindows lists open desktop windows, optionally focusing FocusWindowID first or ending the screen UI session.
 func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+	if req.EndSession {
+		if s.hud != nil {
+			s.hud.EndActSession(ctx, host.ActDomainScreen)
+		}
+		return nil, nil
+	}
 	drv, err := s.ensureDriver()
 	if err != nil {
 		return nil, err
@@ -53,6 +59,8 @@ func (s *Screen) ScreenWindows(ctx context.Context, req ui.WindowsRequest) ([]ui
 		if err := s.focusWindowWithHud(ctx, drv, focusID); err != nil {
 			return nil, err
 		}
+	} else if s.hud != nil {
+		s.hud.TouchActSession(ctx, host.ActDomainScreen, "Inspect open windows")
 	}
 	wins, err := drv.Windows(ctx)
 	if err != nil {

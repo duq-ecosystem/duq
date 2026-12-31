@@ -67,10 +67,17 @@ func newBrowserWithBackends(tabs browserTabsBackend, page browserPageBackend) *B
 
 // BrowserTabs lists, opens, activates, or closes browser tabs on the nest host.
 func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+	if req.EndSession {
+		return nil, nil
+	}
 	tabs, _, err := b.backends()
 	if err != nil {
 		return nil, err
 	}
+	return runNestBrowserTabs(ctx, tabs, req)
+}
+
+func runNestBrowserTabs(ctx context.Context, tabs browserTabsBackend, req ui.TabsRequest) ([]ui.Tab, error) {
 	switch req.Op {
 	case "", ui.TabsList:
 		list, err := tabs.Tabs(ctx)
@@ -84,23 +91,18 @@ func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab
 		if err := tabs.ActivateTab(ctx, req.TabID); err != nil {
 			return nil, mapBrowserErr(err)
 		}
-		list, err := tabs.Tabs(ctx)
-		if err != nil {
-			return nil, mapBrowserErr(err)
-		}
-		return toUITabs(list), nil
 	case ui.TabsClose:
 		if err := tabs.CloseTab(ctx, req.TabID); err != nil {
 			return nil, mapBrowserErr(err)
 		}
-		list, err := tabs.Tabs(ctx)
-		if err != nil {
-			return nil, mapBrowserErr(err)
-		}
-		return toUITabs(list), nil
 	default:
 		return nil, fmt.Errorf("unsupported browser tabs op %q", req.Op)
 	}
+	list, err := tabs.Tabs(ctx)
+	if err != nil {
+		return nil, mapBrowserErr(err)
+	}
+	return toUITabs(list), nil
 }
 
 // BrowserSnapshot captures the accessibility tree and optional JPEG frame of a browser tab.

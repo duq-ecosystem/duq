@@ -36,7 +36,7 @@ func Bash(n nest.Nest) (tools.Tool, error) {
 	}
 	return tools.Tool{
 		Name:        "bash",
-		Description: "Execute a bash command on Duq's own server host (via duq nest) in a sanitized environment to inspect server state, containers, services, logs, files, or run synchronous or detached background host operations (surviving core restarts and preserving head+tail output within 64 KiB).",
+		Description: "Execute a non-GUI bash command on Duq's own server host (via duq nest) in a sanitized environment to inspect server state, containers, services, logs, files, or run CLI host operations (never use bash for browser/GUI automation — call ui_task directly).",
 		InputSchema: schema,
 		Call: func(ctx context.Context, raw json.RawMessage) (tools.Result, error) {
 			reason, err := toolschema.Check(schema, raw)

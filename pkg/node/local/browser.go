@@ -85,8 +85,14 @@ func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) *browserBac
 	}
 }
 
-// BrowserTabs lists, opens, activates, or closes browser tabs.
+// BrowserTabs lists, opens, activates, or closes browser tabs, or ends the active browser UI session.
 func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+	if req.EndSession {
+		if b.cfg.Hud != nil {
+			b.cfg.Hud.EndActSession(ctx, host.ActDomainBrowser)
+		}
+		return nil, nil
+	}
 	backend, err := b.ensureBackend()
 	if err != nil {
 		return nil, err
@@ -160,11 +166,13 @@ func (b *Browser) finishTabsHud(ctx context.Context, req ui.TabsRequest, _ []ui.
 		return
 	}
 	switch req.Op {
+	case "", ui.TabsList:
+		b.cfg.Hud.TouchActSession(ctx, host.ActDomainBrowser, "Inspect browser tabs")
 	case ui.TabsActivate:
 		b.cfg.Hud.TouchActSession(ctx, host.ActDomainBrowser, "Activate tab "+strings.TrimSpace(req.TabID))
 	case ui.TabsClose:
 		b.cfg.Hud.EndActSession(ctx, host.ActDomainBrowser)
-	case ui.TabsList, ui.TabsOpen:
+	case ui.TabsOpen:
 	}
 }
 

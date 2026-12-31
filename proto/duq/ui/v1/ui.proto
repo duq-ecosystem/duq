@@ -56,6 +56,7 @@ message BrowserTabsRequest {
   TabsOp op = 2;
   string tab_id = 3;
   string url = 4;
+  bool end_session = 5;
 }
 
 // BrowserTabsResponse returns the open browser tabs after the requested operation.
@@ -126,6 +127,7 @@ message Window {
 message ScreenWindowsRequest {
   string request_id = 1;
   string focus_window_id = 2;
+  bool end_session = 3;
 }
 
 // ScreenWindowsResponse returns the open desktop windows.

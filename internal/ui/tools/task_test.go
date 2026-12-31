@@ -675,3 +675,122 @@ func TestUITaskValidationKeepOpenedTabsFitsAndMaxSteps(t *testing.T) {
 		t.Fatalf("canceled Call() err = %v, want context.Canceled", err)
 	}
 }
+
+func TestUITaskEndSessionAndColdWindowTreeRetry(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu             sync.Mutex
+		windows        = []ui.Window{{ID: "0x1", Title: "Shell", Focused: true}}
+		snapAttempts   int
+		screenEndCount int
+		browserEndCnt  int
+		interruptNext  bool
+	)
+	laptop, err := nodes.ParseName("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeExec := &fakeNodeExec{
+		execFn: func(_ context.Context, _ nodes.Name, _, _ string, _ int32, _ string) (nodes.ExecResult, error) {
+			mu.Lock()
+			windows = append(windows, ui.Window{ID: "0x99", App: "gnome-calculator", Title: "Calculator"})
+			mu.Unlock()
+			return nodes.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	nodesMem := nodestest.New()
+	nodesMem.Connect(laptop, nodestest.Peer{
+		BrowserTabsFunc: func(_ context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
+			if req.EndSession {
+				mu.Lock()
+				browserEndCnt++
+				mu.Unlock()
+			}
+			return nil, nil
+		},
+		ScreenWindowsFunc: func(_ context.Context, req ui.WindowsRequest) ([]ui.Window, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if req.EndSession {
+				screenEndCount++
+				return nil, nil
+			}
+			return slices.Clone(windows), nil
+		},
+		ScreenSnapshotFunc: func(_ context.Context, req ui.ScreenSnapshotRequest) (ui.Snapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if req.WindowID == "0x99" {
+				snapAttempts++
+				if snapAttempts == 1 {
+					return ui.Snapshot{ID: "cold-empty", Title: "Calculator"}, nil
+				}
+				return ui.Snapshot{
+					ID:       "warm-ready",
+					Title:    "Calculator",
+					Elements: []ui.Element{{Ref: "@e1", Role: "textbox", Name: "Display", Value: "0"}},
+				}, nil
+			}
+			return ui.Snapshot{ID: "root-1", Title: "Shell"}, nil
+		},
+		ScreenActFunc: func(_ context.Context, _ ui.ActRequest) (ui.ActResult, error) {
+			mu.Lock()
+			intr := interruptNext
+			mu.Unlock()
+			if intr {
+				return ui.ActResult{Interrupted: true, InterruptReason: "physical mouse clicked"}, nil
+			}
+			return ui.ActResult{Completed: 1}, nil
+		},
+	})
+
+	taskTool, err := uitools.UITaskTool(uitools.Config{
+		NodesBrowser: nodesMem,
+		NodesScreen:  nodesMem,
+		NodesExec:    nodeExec,
+		CheapEngine: enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+			mu.Lock()
+			intr := interruptNext
+			mu.Unlock()
+			if intr {
+				if _, callErr := req.Tools.Call(ctx, "screen_act", json.RawMessage(`{"steps":[{"kind":"press","key":"Return"}]}`)); callErr != nil {
+					return engine.Reply{}, callErr
+				}
+				return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "stopped")}, nil
+			}
+			res, callErr := req.Tools.Call(ctx, "host_exec", json.RawMessage(`{"command":"gnome-calculator","background":true,"keep_open":true}`))
+			if callErr != nil {
+				return engine.Reply{}, callErr
+			}
+			if !strings.Contains(res.Content, "Display") {
+				return engine.Reply{}, fmt.Errorf("expected retried AT-SPI2 elements in host_exec result, got %q", res.Content)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ready")}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatalf("UITaskTool: %v", err)
+	}
+
+	_ = callOK(t, taskTool, `{"goal":"Open Calculator","domain":"all","target":"laptop","keep_opened_apps":true,"vision":false}`)
+	mu.Lock()
+	gotSnapAttempts, gotScreenEnd, gotBrowserEnd := snapAttempts, screenEndCount, browserEndCnt
+	interruptNext = true
+	mu.Unlock()
+	if gotSnapAttempts != 2 || gotScreenEnd != 1 || gotBrowserEnd != 1 {
+		t.Fatalf("completed counts = (snapAttempts=%d, screenEnd=%d, browserEnd=%d), want (2, 1, 1)", gotSnapAttempts, gotScreenEnd, gotBrowserEnd)
+	}
+
+	// Interrupted run preserves human-takeover notice and does NOT send EndSession.
+	intrRes := callOK(t, taskTool, `{"goal":"Type in Calculator","domain":"screen","target":"laptop","vision":false}`)
+	if !strings.Contains(intrRes.Content, "status=interrupted") {
+		t.Fatalf("expected status=interrupted, got %q", intrRes.Content)
+	}
+	mu.Lock()
+	afterIntrEnd := screenEndCount
+	mu.Unlock()
+	if afterIntrEnd != 1 {
+		t.Fatalf("screenEndCount after interrupted run = %d, want unchanged 1", afterIntrEnd)
+	}
+}

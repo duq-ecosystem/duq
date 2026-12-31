@@ -312,6 +312,15 @@
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
+  function hasOpenTextTurn() {
+    if (sending) return true;
+    for (const item of historyItems) {
+      if (!item || item.outcome === 'joined') continue;
+      return item.outcome === 'open' && !item.answer && !item.error;
+    }
+    return false;
+  }
+
   function resolveActState(s) {
     const actStep = typeof s?.actStep === 'string' ? s.actStep.trim() : '';
     if (!actStep) return 'idle';
@@ -359,6 +368,10 @@
     if (curCallActive && curPhase !== 'ringing') {
       const base = curPhase === 'idle' ? 'In call' : (phaseNames[curPhase] || 'In call');
       phaseLabel.textContent = `${base} · ${formatCallDuration(Date.now() - callStartedAt)}`;
+      return;
+    }
+    if (curPhase === 'idle' && hasOpenTextTurn()) {
+      phaseLabel.textContent = 'Thinking';
       return;
     }
     phaseLabel.textContent = phaseNames[curPhase] || 'Ready';
@@ -410,8 +423,15 @@
     if (actStep && curPhase !== 'listening' && curPhase !== 'speaking') {
       return actStep;
     }
+    if (curPhase === 'idle' && hasOpenTextTurn()) {
+      return s.statusText || 'Working on your request…';
+    }
     const fallback = (curCallActive && curPhase !== 'ringing') ? 'On a call with Duq' : 'Say "Hey Duq" or click Talk';
     return s.agentText || s.statusText || s.userText || actStep || fallback;
+  }
+
+  function syncEffectivePhase() {
+    pill.dataset.phase = (curPhase === 'idle' && hasOpenTextTurn()) ? 'thinking' : curPhase;
   }
 
   function renderState(s) {
@@ -435,7 +455,7 @@
     }
     curCallActive = nextCall;
 
-    pill.dataset.phase = curPhase;
+    syncEffectivePhase();
     pill.dataset.call = String(curCallActive);
     pill.dataset.muted = String(Boolean(s.muted));
     pill.dataset.expanded = String(curExpanded);
@@ -492,6 +512,9 @@
           renderState(msg.state);
         } else if (msg.type === 'history') {
           historyItems = Array.isArray(msg.items) ? msg.items : [];
+          syncEffectivePhase();
+          renderBadge();
+          if (curState) subtitle.textContent = resolveSubtitle(curState);
           renderChat();
         }
       } catch (_) {}
@@ -654,6 +677,9 @@
     sending = true;
     setComposeError('');
     updateSendState();
+    syncEffectivePhase();
+    renderBadge();
+    if (curState) subtitle.textContent = resolveSubtitle(curState);
     const fd = new FormData();
     fd.append('text', text);
     stagedFiles.forEach((f) => fd.append('file', f, f.name || 'attachment'));
@@ -678,6 +704,9 @@
     } finally {
       sending = false;
       updateSendState();
+      syncEffectivePhase();
+      renderBadge();
+      if (curState) subtitle.textContent = resolveSubtitle(curState);
     }
   }
 

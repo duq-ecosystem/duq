@@ -35,6 +35,17 @@ typedef void (*fn_win_one)(void*);
 typedef void* (*fn_menu_item)(const char*);
 typedef int (*fn_css_load)(void*, const char*, long, void**);
 typedef void (*fn_style_add)(void*, void*, unsigned int);
+typedef int (*fn_screen_int)(void*);
+typedef void (*fn_screen_rect)(void*, int, void*);
+typedef void* (*fn_dpy_mon)(void*, int);
+typedef void (*fn_mon_rect)(void*, void*);
+
+typedef struct {
+	int x;
+	int y;
+	int w;
+	int h;
+} duq_gdk_rect;
 
 extern void goDuqHudToggleVisible(void);
 extern void goDuqHudPushToTalk(void);
@@ -120,6 +131,11 @@ typedef struct {
 	fn_widget_set_visual gtk_widget_input_shape_combine_region;
 	fn_ptr0 cairo_region_create;
 	fn_win_one cairo_region_destroy;
+	fn_widget_get_screen gdk_display_get_primary_monitor;
+	fn_dpy_mon gdk_display_get_monitor;
+	fn_mon_rect gdk_monitor_get_workarea;
+	fn_screen_int gdk_screen_get_primary_monitor;
+	fn_screen_rect gdk_screen_get_monitor_workarea;
 } duq_hud_syms;
 
 extern void goDuqHudToggleVisible(void);
@@ -153,20 +169,59 @@ static int duq_root_pointer(duq_hud_syms* s, int* rx, int* ry) {
 	return 1;
 }
 
+static void duq_workarea(duq_hud_syms* s, duq_gdk_rect* out) {
+	out->x = 0;
+	out->y = 0;
+	out->w = s ? s->screen_w : 0;
+	out->h = s ? s->screen_h : 0;
+	if (!s) return;
+	if (s->gdk_display_get_default && s->gdk_monitor_get_workarea) {
+		void* dpy = s->gdk_display_get_default();
+		void* mon = NULL;
+		if (dpy && s->gdk_display_get_primary_monitor) {
+			mon = s->gdk_display_get_primary_monitor(dpy);
+		}
+		if (!mon && dpy && s->gdk_display_get_monitor) {
+			mon = s->gdk_display_get_monitor(dpy, 0);
+		}
+		if (mon) {
+			duq_gdk_rect wa = {0, 0, 0, 0};
+			s->gdk_monitor_get_workarea(mon, &wa);
+			if (wa.w > 64 && wa.h > 64) {
+				*out = wa;
+				return;
+			}
+		}
+	}
+	if (s->win && s->gtk_widget_get_screen && s->gdk_screen_get_monitor_workarea) {
+		void* scr = s->gtk_widget_get_screen(s->win);
+		if (scr) {
+			int idx = s->gdk_screen_get_primary_monitor ? s->gdk_screen_get_primary_monitor(scr) : 0;
+			duq_gdk_rect wa = {0, 0, 0, 0};
+			s->gdk_screen_get_monitor_workarea(scr, idx, &wa);
+			if (wa.w > 64 && wa.h > 64) {
+				*out = wa;
+			}
+		}
+	}
+}
+
 static void duq_border_rect(duq_hud_syms* s, int idx, int* x, int* y, int* w, int* h) {
-	const int t = 4;
+	const int t = 6;
+	duq_gdk_rect wa;
+	duq_workarea(s, &wa);
 	switch (idx) {
 	case 0:
-		*x = 0; *y = 0; *w = s->screen_w; *h = t;
+		*x = wa.x; *y = wa.y; *w = wa.w; *h = t;
 		break;
 	case 1:
-		*x = 0; *y = s->screen_h - t; *w = s->screen_w; *h = t;
+		*x = wa.x; *y = wa.y + wa.h - t; *w = wa.w; *h = t;
 		break;
 	case 2:
-		*x = 0; *y = t; *w = t; *h = s->screen_h - 2 * t;
+		*x = wa.x; *y = wa.y + t; *w = t; *h = wa.h - 2 * t;
 		break;
 	default:
-		*x = s->screen_w - t; *y = t; *w = t; *h = s->screen_h - 2 * t;
+		*x = wa.x + wa.w - t; *y = wa.y + t; *w = t; *h = wa.h - 2 * t;
 		break;
 	}
 }
@@ -202,6 +257,7 @@ static void duq_sync_borders(duq_hud_syms* s) {
 
 static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 	if (!s || !s->win) return;
+	int was_exp = s->expanded;
 	s->acting = acting ? 1 : 0;
 	duq_sync_borders(s);
 	int target_h = exp ? 460 : (acting ? 108 : 58);
@@ -222,9 +278,15 @@ static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 	if (exp) {
 		s->gtk_window_resize(s->win, 380, target_h);
 		if (s->gtk_window_move) s->gtk_window_move(s->win, s->win_x, s->win_y);
-		if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 1);
-		if (s->gtk_window_present) s->gtk_window_present(s->win);
-		if (s->wv && s->gtk_widget_grab_focus) s->gtk_widget_grab_focus(s->wv);
+		if (acting) {
+			if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 0);
+		} else {
+			if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 1);
+			if (!was_exp) {
+				if (s->gtk_window_present) s->gtk_window_present(s->win);
+				if (s->wv && s->gtk_widget_grab_focus) s->gtk_widget_grab_focus(s->wv);
+			}
+		}
 		return;
 	}
 	if (s->gtk_window_set_accept_focus) s->gtk_window_set_accept_focus(s->win, 0);
@@ -402,6 +464,11 @@ static int duq_load_syms(duq_hud_syms* s, const char* gtk_lib) {
 	s->gtk_widget_input_shape_combine_region = (fn_widget_set_visual)dlsym(s->h_gtk, "gtk_widget_input_shape_combine_region");
 	s->cairo_region_create = (fn_ptr0)duq_sym(s->h_gdk, s->h_gtk, "cairo_region_create");
 	s->cairo_region_destroy = (fn_win_one)duq_sym(s->h_gdk, s->h_gtk, "cairo_region_destroy");
+	s->gdk_display_get_primary_monitor = (fn_widget_get_screen)duq_sym(s->h_gdk, s->h_gtk, "gdk_display_get_primary_monitor");
+	s->gdk_display_get_monitor = (fn_dpy_mon)duq_sym(s->h_gdk, s->h_gtk, "gdk_display_get_monitor");
+	s->gdk_monitor_get_workarea = (fn_mon_rect)duq_sym(s->h_gdk, s->h_gtk, "gdk_monitor_get_workarea");
+	s->gdk_screen_get_primary_monitor = (fn_screen_int)duq_sym(s->h_gdk, s->h_gtk, "gdk_screen_get_primary_monitor");
+	s->gdk_screen_get_monitor_workarea = (fn_screen_rect)duq_sym(s->h_gdk, s->h_gtk, "gdk_screen_get_monitor_workarea");
 	return s->webkit_web_view_new && s->webkit_web_view_load_uri && s->g_idle_add;
 }
 
