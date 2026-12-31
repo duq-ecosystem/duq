@@ -1731,7 +1731,7 @@ func TestHUDActNoticeHoldLayoutAndBrowserDomain(t *testing.T) {
 			want []string
 		}{
 			{"", []string{"actDomainTag"}},
-			{"app.js", []string{"Takeover", "Acting", "PAUSED", "actDomainTag"}},
+			{"app.js", []string{"Takeover", "Acting", "PAUSED", "actDomainTag", "appendInlineCodeNodes", "fenceLen"}},
 			{"styles.css", []string{"height: 50px", `.stop-act-btn[hidden]`, `data-act-state="interrupted"`}},
 		} {
 			rec := httptest.NewRecorder()

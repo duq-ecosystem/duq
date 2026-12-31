@@ -31,6 +31,7 @@ type browserBackend struct {
 	openTab     func(ctx context.Context, rawURL string) (browser.Tab, error)
 	activateTab func(ctx context.Context, tabID string) error
 	closeTab    func(ctx context.Context, tabID string) error
+	endSession  func(ctx context.Context)
 	snapshot    func(ctx context.Context, opts browser.SnapshotOptions) (cua.Snapshot, error)
 	act         func(ctx context.Context, tabID, snapshotID string, steps []browser.Action, vision bool, hooks browser.Hooks) (browser.ActResult, error)
 	close       func() error
@@ -131,6 +132,7 @@ func newEngineBackend(eng *browser.Engine) *browserBackend {
 		openTab:     eng.OpenTab,
 		activateTab: eng.ActivateTab,
 		closeTab:    eng.CloseTab,
+		endSession:  eng.EndSession,
 		snapshot:    eng.Snapshot,
 		act:         eng.Act,
 		close:       eng.Close,
@@ -144,6 +146,12 @@ func newBrowserWithOpen(cfg BrowserConfig, open func(browser.Config) *browserBac
 // BrowserTabs lists, opens, activates, or closes browser tabs, or ends the active browser UI session.
 func (b *Browser) BrowserTabs(ctx context.Context, req ui.TabsRequest) ([]ui.Tab, error) {
 	if req.EndSession {
+		b.mu.Lock()
+		backend := b.backend
+		b.mu.Unlock()
+		if backend != nil && backend.endSession != nil {
+			backend.endSession(ctx)
+		}
 		if b.cfg.Hud != nil {
 			b.cfg.Hud.EndActSession(ctx, host.ActDomainBrowser)
 		}
