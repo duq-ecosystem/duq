@@ -16,6 +16,7 @@
 - [x] 3.4 Implement desktop two-tone incoming call ringtone in `playLoop` (`pkg/node/ringtone.go`, `pkg/node/voice.go`), `s.ringing` wake/expiry protection, `HudServer.Publish` ringing reveal (`internal/node/host/hud.go`), and Duck HUD ringing glow/pulse CSS (`internal/node/host/ui/styles.css`).
 - [x] 3.5 Suppress post-`end_call` uninvited voice speech and `"Working…"` lease reopen in `internal/voice/brain/brain.go`.
 - [x] 3.6 Expose node-authenticated `GET /node-voice-assets.tar.gz` (`cmd/duq/{core,node_install}.go`), implement pure-Go `EnsureWindowsVoiceAssets` (`internal/node/voice/bootstrap.go`), and wire `openNodeVoice` auto-bootstrap on `windows/amd64` (`cmd/duq-node/{node,outside}.go`).
+- [x] 3.7 Persist confirmed desktop calls for 5 minutes via `callConfirmed` + monotonic `extendWindowLocked` (`pkg/node/voice.go`), clear stale `AgentText` and evict queued `MicLevel` snapshots on `"listening"` HUD barge-in transitions (`internal/node/host/hud.go`, `ui/app.js`), and raise default speech/barge RMS floors (`450.0` / `900.0`) with adaptive `0.38 * _owner_rms_ema` gating, 400 ms (`12800` B) + 160 ms concurrent barge verification/STT probes, preroll-free speaker verification, foreign burst lockout, and `0.55` relative-RMS near-field isolation (`voice/src/duq_voice/{config,session,speaker}.py`).
 
 ## Production verification
 

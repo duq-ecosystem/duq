@@ -957,13 +957,14 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
             )
         )
     vad.default_speech = True
-    # 1 loud vowel onset frame -> 5 capped preroll frames + 1 onset
+    # 1 loud vowel onset frame -> _speech_pcm holds post-onset only; _barge_preroll stays buffered
     await session.on_audio_up(
         voice_pb2.AudioUp(
             node="laptop", epoch=1, seq=93, ack_down_seq=session.sent_seq, opus_frame=speech_frame
         )
     )
-    assert len(session._speech_pcm) == 6 * 640
+    assert len(session._speech_pcm) == 1 * 640
+    assert len(session._barge_preroll) == 5
     # Next 17 frames have quiet consonant gaps <= 4 frames between loud vowel frames.
     for i in range(17):
         frame = speech_frame if i % 4 == 3 else quiet_frame
@@ -980,6 +981,7 @@ async def test_turn_cadence_and_consonant_safe_barge_in_preroll() -> None:
     await play_task
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
     assert session._utt_active is True
+    assert len(session._utt_pcm) == (5 + 18) * 640
     assert session._utt_flush_task is not None
 
 
@@ -1627,8 +1629,8 @@ async def test_barge_in_speaker_match_commits_barge_in() -> None:
         await asyncio.sleep(0.001)
 
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    # 24 frames = 15360 bytes (< 16000) and 460 ms (>= 360 ms): must stay held without verifying
-    for i in range(24):
+    # 19 frames = 12160 bytes (< 12800 = 400 ms): must not probe yet
+    for i in range(19):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="desk", epoch=1, seq=i + 1, opus_frame=speech_frame, ack_down_seq=10
@@ -1640,9 +1642,9 @@ async def test_barge_in_speaker_match_commits_barge_in() -> None:
     assert mid_controls == []
     assert verify_calls == []
 
-    # 25th frame reaches exact 16000 bytes -> verifies and commits barge-in
+    # 20th frame reaches exact 12800 bytes (400 ms) -> verifies and commits barge-in
     await session.on_audio_up(
-        voice_pb2.AudioUp(node="desk", epoch=1, seq=25, opus_frame=speech_frame, ack_down_seq=10)
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=20, opus_frame=speech_frame, ack_down_seq=10)
     )
     await clock.advance(20)
 
@@ -1650,7 +1652,7 @@ async def test_barge_in_speaker_match_commits_barge_in() -> None:
 
     controls = [e.control for e in down_events if e.control != voice_pb2.CONTROL_UNSPECIFIED]
     assert voice_pb2.CONTROL_CLEAR in controls
-    assert verify_calls == [16000]
+    assert verify_calls == [12800]
     assert session.last_interrupted is True
     assert session.epoch == 2
     assert len(canceled) == 1
@@ -1749,8 +1751,8 @@ async def test_barge_in_preroll_reaches_16000_bytes_before_raw_pcm() -> None:
         await clock.advance(20)
 
     speech_frame = encode_opus_frame(b"\x10\x00" * 320)
-    # 20 speech frames: _speech_raw_pcm = 12800 (< 16000), _speech_pcm = 3200 + 12800 = 16000
-    for i in range(20):
+    # 19 speech frames: _barge_preroll is NOT mixed into _speech_pcm during CAMPPlus probe
+    for i in range(19):
         vad.speech_flags.append(True)
         await session.on_audio_up(
             voice_pb2.AudioUp(
@@ -1758,11 +1760,21 @@ async def test_barge_in_preroll_reaches_16000_bytes_before_raw_pcm() -> None:
             )
         )
         await clock.advance(20)
+    assert verify_calls == []
+
+    # 20th post-onset frame (12800 B = 400 ms) probes cleanly, and _commit_barge_in
+    # prepends the 5 _barge_preroll frames into _utt_pcm for STT!
+    vad.speech_flags.append(True)
+    await session.on_audio_up(
+        voice_pb2.AudioUp(node="desk", epoch=1, seq=30, opus_frame=speech_frame, ack_down_seq=10)
+    )
+    await clock.advance(20)
 
     await play_task
 
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down_events)
-    assert verify_calls == [16000]
+    assert verify_calls == [12800]
+    assert len(session._utt_pcm) == (5 + 20) * 640
     assert session.last_interrupted is True
 
 
@@ -2037,9 +2049,9 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
 
     def barge_verifier(pcm: bytes) -> tuple[bool, float]:
         barge_calls.append(len(pcm))
-        # Succeeds only once rolling window reaches >= 49 frames (~0.98 s = 31360 bytes),
-        # or on 3-frame trailing silence probe after >= 28 frames.
-        if len(pcm) >= 49 * 640:
+        # Succeeds once rolling window reaches >= 36 frames (0.72 s = 23040 bytes),
+        # probing at 20 (0.40s), 28 (0.56s), and 36 (0.72s).
+        if len(pcm) >= 36 * 640:
             return True, 0.19
         return False, 0.12
 
@@ -2103,9 +2115,8 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
         barge_calls.append(len(pcm))
         return False, 0.04
 
+    session._verify_barge_speaker = _foreign_barge
     for i in range(105):
-        if i == 48:
-            session._verify_barge_speaker = _foreign_barge
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="pc", epoch=1, seq=i + 1, ack_down_seq=session.sent_seq, opus_frame=b"f"
@@ -2134,12 +2145,12 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
     assert session._speech_windows == 0
     assert len(session._speech_pcm) == 0
 
-    # 3. Restore double-talk barge_verifier: probes at 25 frames (0.50s -> miss),
-    # 37 frames (0.74s -> miss, _speech_pcm NOT cleared!), and 49 frames (0.98s -> MATCH & CLEAR!).
+    # 3. Restore double-talk barge_verifier: probes at 20 frames (0.40s -> miss),
+    # 28 frames (0.56s -> miss, _speech_pcm NOT cleared!), and 36 frames (0.72s -> MATCH & CLEAR!).
     session._verify_barge_speaker = barge_verifier
     barge_calls.clear()
     vad.default_speech = True
-    for i in range(49):
+    for i in range(36):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="pc", epoch=1, seq=300 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
@@ -2147,7 +2158,7 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
         )
         await clock.advance(20)
     await play_task
-    assert barge_calls == [25 * 640, 37 * 640, 49 * 640]
+    assert barge_calls == [20 * 640, 28 * 640, 36 * 640]
     assert session.last_interrupted is True
     assert session._utt_active is True
     assert session._utt_barge_verified is True
@@ -2205,10 +2216,10 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
     assert down == []
     assert session._thinking is True
 
-    # 6. Trailing 3-frame silence probe commits when user stops speaking between 12-frame probes!
+    # 6. Trailing 3-frame silence probe commits when user stops speaking between 8-frame probes!
     down2: list[voice_pb2.AudioDown] = []
     rec.default_text = "да стой"
-    session._verify_barge_speaker = lambda pcm: (len(pcm) >= 29 * 640, 0.21)
+    session._verify_barge_speaker = lambda pcm: (len(pcm) >= 24 * 640, 0.21)
     play_task2 = asyncio.create_task(
         session.play_text("Ещё один длинный ответ для проверки хвоста.", down2.append)
     )
@@ -2217,8 +2228,8 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
             break
         await asyncio.sleep(0.001)
     vad.default_speech = True
-    # 27 frames: probed at 25 (failed because 25 < 29), 27 < 37 so not re-probed yet during speech
-    for i in range(27):
+    # 22 frames: probed at 20 (failed because 20 < 24), 22 < 28 so not re-probed yet during speech
+    for i in range(22):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="pc", epoch=2, seq=700 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
@@ -2226,7 +2237,7 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
         )
         await clock.advance(20)
     assert session._playing is True
-    # 3 trailing silence frames extend _speech_pcm to 30 frames (>= 29) and probe once -> CLEAR!
+    # 3 trailing silence frames extend _speech_pcm to 25 frames (>= 24) and probe once -> CLEAR!
     vad.default_speech = False
     for i in range(3):
         await session.on_audio_up(
@@ -2238,3 +2249,416 @@ async def test_pipeline_rolling_double_talk_barge_in_and_thinking_hud_protection
     await play_task2
     assert session.last_interrupted is True
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down2)
+
+
+# Pipeline: Adaptive barge-in guard and post-onset speaker check reject background video
+async def test_pipeline_adaptive_barge_in_guard_and_post_onset_speaker_check() -> None:
+    clock = FakeClock()
+    rec = FakeRecognizer(responses=["запусти", "вторая команда", "да"], default_text="стоп сейчас")
+    syn = FakeSynthesizer(frames_per_call=220)
+    vad = FakeVad(default_speech=False)
+    turn = FakeTurnDetector(complete=True)
+    verify_seen: list[bytes] = []
+    barge_seen: list[bytes] = []
+    utterances: list[str] = []
+    down: list[voice_pb2.AudioDown] = []
+
+    def _const_frame(amp: int) -> bytes:
+        return amp.to_bytes(2, "little", signed=True) * 320
+
+    bg_video_frame = _const_frame(3000)
+    owner_frame = _const_frame(10000)
+    owner_louder_frame = _const_frame(12000)
+    loud_foreign_frame = _const_frame(5000)
+
+    def half_duplex_verifier(pcm: bytes) -> tuple[bool, float]:
+        verify_seen.append(pcm)
+        # Fails if pre-onset 3000-RMS background video preroll leaked into verify_utt!
+        if bg_video_frame in pcm:
+            return False, 0.14
+        return True, 0.46
+
+    barge_mode = ["low_score"]
+
+    def barge_verifier(pcm: bytes) -> tuple[bool, float]:
+        barge_seen.append(pcm)
+        if barge_mode[0] == "low_score":
+            return False, 0.04
+        if barge_mode[0] == "borderline_four":
+            return False, 0.12
+        return bg_video_frame not in pcm, 0.21
+
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
+
+    session = BareVoiceSession(
+        node="laptop",
+        recognizer=rec,
+        synthesizer=syn,
+        vad=vad,
+        turn_detector=turn,
+        verify_speaker=half_duplex_verifier,
+        verify_barge_speaker=barge_verifier,
+        on_user_utterance=on_utt,
+        emit_fn=down.append,
+        sleep_fn=clock.sleep,
+        now_ms_fn=clock.now_ms,
+        rtt_margin_ms=1000,
+        barge_in_min_rms=900.0,
+        speech_min_rms=450.0,
+    )
+    assert session._barge_probes == 0
+    assert session._barge_locked is False
+    assert session._utt_onset_offset == 0
+    session._utt_onset_offset = 640
+    session.reset_utterance()
+    assert session._utt_onset_offset == 0
+    frame_box = [bg_video_frame]
+    session._opus_decoder.decode = lambda _f: frame_box[0]  # type: ignore[method-assign]
+
+    # 1. 25 frames (500 ms = 16000 B) of 3000-RMS background video sit in _utt_preroll (vad=False),
+    # followed by 35 frames (0.7 s) of 10000-RMS "Запусти!". verify_utt MUST exclude all preroll
+    # bytes (< _utt_onset_offset), while stt_utt keeps the 25-frame preroll!
+    for i in range(25):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=i + 1, opus_frame=b"f"))
+    assert len(session._utt_preroll) == 25
+
+    vad.default_speech = True
+    frame_box[0] = owner_frame
+    for i in range(35):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=30 + i, opus_frame=b"f"))
+    vad.default_speech = False
+    frame_box[0] = _const_frame(100)
+    for i in range(35):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=70 + i, opus_frame=b"f"))
+        await clock.advance(20)
+    await asyncio.sleep(0)
+
+    assert utterances == ["запусти"]
+    assert verify_seen == [owner_frame * 35]
+    assert len(rec.calls[0]) == (25 + 35 + 10) * 640
+    assert abs(session._owner_rms_ema - 10000.0) < 1e-6
+
+    # Second verified utterance at 12000 RMS blends _owner_rms_ema -> 0.7*10000 + 0.3*12000 = 10600
+    session.clear_thinking()
+    vad.default_speech = True
+    frame_box[0] = owner_louder_frame
+    for i in range(30):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=120 + i, opus_frame=b"f"))
+    vad.default_speech = False
+    frame_box[0] = _const_frame(100)
+    for i in range(35):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=160 + i, opus_frame=b"f"))
+        await clock.advance(20)
+    await asyncio.sleep(0)
+    assert abs(session._owner_rms_ema - 10600.0) < 1e-6
+
+    # Short (< 0.5 s = 20 frames) owner command after 25 preroll frames: verify_utt is 20 frames
+    # (< 16000 B, NOT 25 + 20 = 45 frames!), skipping speaker rejection while STT keeps preroll!
+    session.clear_thinking()
+    verify_seen.clear()
+    rec.calls.clear()
+    vad.default_speech = False
+    frame_box[0] = bg_video_frame
+    for i in range(25):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=200 + i, opus_frame=b"f"))
+    vad.default_speech = True
+    frame_box[0] = owner_frame
+    for i in range(20):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=230 + i, opus_frame=b"f"))
+    vad.default_speech = False
+    frame_box[0] = _const_frame(100)
+    for i in range(35):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=260 + i, opus_frame=b"f"))
+        await clock.advance(20)
+    await asyncio.sleep(0)
+    assert verify_seen == []
+    assert utterances[-1] == "да"
+    assert len(rec.calls[0]) == (25 + 20 + 10) * 640
+
+    # 2. During play_text:
+    # (a) 3000-RMS background video (< 0.38 * 10600 = 4028.0) triggers ZERO barge windows/probes!
+    play_task = asyncio.create_task(
+        session.play_text("Длинный ответ ассистента на фоне громкого видео.", down.append)
+    )
+    for _ in range(100):
+        if any(e.opus_frame for e in down):
+            break
+        await asyncio.sleep(0.001)
+
+    vad.default_speech = True
+    frame_box[0] = bg_video_frame
+    for i in range(40):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=300 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+        await clock.advance(20)
+    assert session._speech_windows == 0
+    assert barge_seen == []
+
+    # (b) Loud foreign TV burst (5000 RMS >= 4028) with score=0.12 locks after 4 probes
+    # (frames 20, 28, 36, 44) and stops probing at frame 52..90 until 15 silence frames!
+    barge_mode[0] = "borderline_four"
+    frame_box[0] = loud_foreign_frame
+    for i in range(90):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=350 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+        await clock.advance(20)
+    assert len(barge_seen) == 4
+    assert session._barge_locked is True
+
+    # Reset after 15 silence frames (300 ms), then verify fast lock at len >= 32000 & score < 0.08
+    vad.default_speech = False
+    for i in range(15):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=450 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+    assert session._barge_locked is False
+    assert session._barge_probes == 0
+
+    barge_seen.clear()
+    barge_mode[0] = "low_score"
+    vad.default_speech = True
+    for i in range(28):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=470 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+        await clock.advance(20)
+    assert session._barge_probes == 2
+    assert session._barge_locked is False
+    # 7 cycles of (2 non-speech + 1 speech) reach _speech_windows=35 (< 36) & len=49 frames,
+    # then 3 silence frames extend _speech_pcm to 52*640 = 33280 >= 32000 on probe #3 (< 4)
+    # with score=0.04 < 0.08 -> locks immediately at _barge_probes == 3!
+    for c in range(7):
+        vad.default_speech = False
+        for s_idx in range(2):
+            await session.on_audio_up(
+                voice_pb2.AudioUp(
+                    node="laptop",
+                    epoch=1,
+                    seq=500 + c * 3 + s_idx,
+                    ack_down_seq=session.sent_seq,
+                    opus_frame=b"f",
+                )
+            )
+        vad.default_speech = True
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=1,
+                seq=502 + c * 3,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    vad.default_speech = False
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=530 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+    assert session._barge_probes == 3
+    assert session._barge_locked is True
+    for i in range(12):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=570 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+    assert session._barge_locked is False
+
+    # (c) 5 frames of 3000-RMS background video in _barge_preroll followed by 20 frames of 10000-RMS
+    # owner barge-in: barge_verifier sees ONLY the 20 post-onset owner frames (no bg_video_frame!),
+    # while _commit_barge_in prepends the 5 preroll frames into _utt_pcm for STT!
+    frame_box[0] = bg_video_frame
+    for i in range(5):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=600 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+    barge_seen.clear()
+    barge_mode[0] = "owner"
+    vad.default_speech = True
+    frame_box[0] = owner_frame
+    for i in range(20):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop", epoch=1, seq=610 + i, ack_down_seq=session.sent_seq, opus_frame=b"f"
+            )
+        )
+        await clock.advance(20)
+    await play_task
+    assert barge_seen == [owner_frame * 20]
+    assert session.last_interrupted is True
+    assert session._utt_onset_offset == 0
+    assert bytes(session._utt_pcm) == (bg_video_frame * 5) + (owner_frame * 20)
+
+    # 3. Boundary checks for _finalize_utterance (onset_offset + fg_start + utt_peak_rms == 0)
+    # and on_audio_up (barge_in_min_rms == 0.0, min_probe_windows == 20, score == 0.08):
+    session.reset_utterance()
+    verify_seen.clear()
+    # (a) Post-onset quiet lead-in (10 frames @ 600 RMS) after 25 preroll frames:
+    # - With 25 loud owner frames (>= 16000 B), verify_utt starts at fg_start (owner only).
+    quiet_post_onset = _const_frame(600)
+    vad.default_speech = False
+    frame_box[0] = bg_video_frame
+    for i in range(25):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=700 + i, opus_frame=b"f"))
+    vad.default_speech = True
+    frame_box[0] = quiet_post_onset
+    for i in range(10):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=730 + i, opus_frame=b"f"))
+    frame_box[0] = owner_frame
+    for i in range(25):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=745 + i, opus_frame=b"f"))
+    await session._finalize_utterance()
+    assert verify_seen == [owner_frame * 25]
+
+    # - With 18 loud owner frames (< 16000 B) after 10 quiet post-onset frames (28 >= 25),
+    #   verify_utt falls back to utt[onset_offset:speech_end] (10 quiet + 18 owner, NO preroll!).
+    session.clear_thinking()
+    verify_seen.clear()
+    vad.default_speech = False
+    frame_box[0] = bg_video_frame
+    for i in range(25):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=780 + i, opus_frame=b"f"))
+    vad.default_speech = True
+    frame_box[0] = quiet_post_onset
+    for i in range(10):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=810 + i, opus_frame=b"f"))
+    frame_box[0] = owner_frame
+    for i in range(18):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", seq=825 + i, opus_frame=b"f"))
+    await session._finalize_utterance()
+    assert verify_seen == [(quiet_post_onset * 10) + (owner_frame * 18)]
+
+    # - Zero utt_peak_rms on direct _finalize_utterance preserves existing _owner_rms_ema:
+    prev_ema = session._owner_rms_ema
+    assert prev_ema > 0.0
+    session._utt_active = True
+    session._utt_barge_verified = False
+    session._utt_onset_offset = 0
+    session._utt_peak_rms = 0.0
+    session._utt_pcm = bytearray(owner_frame * 25)
+    session._utt_speech_bytes = len(session._utt_pcm)
+    await session._finalize_utterance()
+    assert session._owner_rms_ema == prev_ema
+
+    # (b) play_text clears _utt_onset_offset, respects 19 vs 20 min_probe_windows, score==0.08
+    # strict (<0.08), and barge_in_min_rms==0.0 disables adaptive RMS gate when _owner_rms_ema > 0:
+    session._utt_onset_offset = 1280
+    barge_seen.clear()
+    play2 = asyncio.create_task(
+        session.play_text("Проверка граничных условий перебивания.", down.append)
+    )
+    for _ in range(100):
+        if session._playing:
+            break
+        await asyncio.sleep(0.001)
+    assert session._utt_onset_offset == 0
+
+    # At 0.38 * _owner_rms_ema (~3918.5): 100 RMS fails when barge_in_min_rms=900, passes when 0.0!
+    session._barge_in_min_rms = 0.0
+    barge_mode[0] = "exact_008"
+
+    def barge_008(pcm: bytes) -> tuple[bool, float]:
+        barge_seen.append(pcm)
+        return False, 0.08
+
+    session._verify_barge_speaker = barge_008
+    vad.default_speech = True
+    frame_box[0] = _const_frame(100)
+    for i in range(19):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=900 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    assert len(barge_seen) == 0  # 19 < 20 min_probe_windows -> not probed yet!
+    await session.on_audio_up(
+        voice_pb2.AudioUp(
+            node="laptop",
+            epoch=session.epoch,
+            seq=919,
+            ack_down_seq=session.sent_seq,
+            opus_frame=b"f",
+        )
+    )
+    assert len(barge_seen) == 1  # frame 20 probes!
+    for i in range(30):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=920 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    # At frame 20, 28, 36 (3 probes, len=36*640=23040; even at >=32000 with score==0.08 not <0.08):
+    # Wait: frame 44 hits probe #4 -> locks; check exact score==0.08 at >=32000 on probe #3 first!
+    session._reset_barge_probe()
+    barge_seen.clear()
+    for i in range(28):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=960 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    for c in range(7):
+        vad.default_speech = False
+        for s_idx in range(2):
+            await session.on_audio_up(
+                voice_pb2.AudioUp(
+                    node="laptop",
+                    epoch=session.epoch,
+                    seq=990 + c * 3 + s_idx,
+                    ack_down_seq=session.sent_seq,
+                    opus_frame=b"f",
+                )
+            )
+        vad.default_speech = True
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=992 + c * 3,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    vad.default_speech = False
+    for i in range(3):
+        await session.on_audio_up(
+            voice_pb2.AudioUp(
+                node="laptop",
+                epoch=session.epoch,
+                seq=1020 + i,
+                ack_down_seq=session.sent_seq,
+                opus_frame=b"f",
+            )
+        )
+    assert session._barge_probes == 3
+    assert len(barge_seen[-1]) >= 32000
+    assert session._barge_locked is False  # score == 0.08 is NOT < 0.08!
+    session.cancel_playback()
+    await play2

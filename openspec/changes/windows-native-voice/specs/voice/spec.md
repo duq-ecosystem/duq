@@ -36,7 +36,7 @@ On `windows/amd64` (`CGO_ENABLED=0`), `internal/node/voice.Open` SHALL wire Win3
 
 #### Scenario: Pipeline: Rolling double-talk barge-in skips playback holds and preserves Thinking HUD
 - **GIVEN** `SherpaSpeakerVerifier`, `_LazySpeechRuntime`, `StreamHub`, and `BareVoiceSession` with an enrolled owner voiceprint
-- **WHEN** stale pre-playback noise precedes `play_text`, double-talk speech grows across rolling 240 ms probes until `verify_barge_in` matches and commits barge-in, the post-barge-in utterance finalizes, and background noise or a silent `BrainCommand` arrives during `HUD_PHASE_THINKING`
+- **WHEN** stale pre-playback noise precedes `play_text`, double-talk speech grows across 400 ms (`12800` B) initial and 160 ms (`+8`-frame) rolling probes running `verify_barge_in` and STT concurrently until barge-in commits, the post-barge-in utterance finalizes, and background noise or a silent `BrainCommand` arrives during `HUD_PHASE_THINKING`
 - **THEN** `play_text` clears stale `_utt_pcm` and emits zero `CONTROL_HOLD`/`CONTROL_RESUME` frames, rolling barge-in succeeds once double-talk similarity reaches `barge_threshold` and carries `_utt_barge_verified` through `_finalize_utterance`, unverified noise during `_thinking` neither emits `HUD_PHASE_LISTENING` nor `"Voice filtered (speaker mismatch)"`, and a silent non-status `BrainCommand` clears `_thinking` to `HUD_PHASE_IDLE`
 
 ### Requirement: Audible desktop incoming call chime and ringing state protection
@@ -54,3 +54,19 @@ On `windows/amd64` (`CGO_ENABLED=0`), `internal/node/voice.Open` SHALL wire Win3
 - **GIVEN** `internal/voice/brain` running an in-flight `ui_task` (or delegated task) when the talker invokes `end_call`
 - **WHEN** farewell playback completes uninterrupted (or `end_call` has a silent reply) and the in-flight `ui_task` subsequently finishes, followed later by a new user voice utterance
 - **THEN** `Brain` invokes `OnHangUp`, emits zero `"Working…"` `BrainCommand`s after farewell completion, commits the `ui_task` result without calling `Speech.Converse` while suppressed, and clears suppression when the next user utterance arrives
+
+### Requirement: Confirmed desktop call persistence and monotonic active window extension
+`pkg/node` SHALL track `callConfirmed` on `voiceSession` (set on `AcceptCall`, `HUD_PHASE_THINKING`, `HUD_PHASE_SPEAKING`, and downlink `OpusFrame`; cleared on stream reset, deactivation, `CONTROL_RING`, and expiry), returning `voiceCallSafetyWindow` (5m) once confirmed and `voiceIdleWindow` (15s) when unconfirmed, and SHALL extend `activeUntil` monotonically so `HUD_PHASE_LISTENING` never shortens an active window.
+
+#### Scenario: Pipeline: Confirmed desktop call persists 5 minutes and HUD_PHASE_LISTENING never shortens active window
+- **GIVEN** a wake-capable `pkg/node` voice session
+- **WHEN** a call is confirmed via `HUD_PHASE_THINKING`, `HUD_PHASE_SPEAKING`, downlink `OpusFrame`, or `AcceptCall` and a subsequent `HUD_PHASE_LISTENING` arrives during a 45s+ background task (whereas an unconfirmed `TriggerListen` receives no confirmation)
+- **THEN** `HUD_PHASE_LISTENING` never shortens `activeUntil`, the confirmed desktop call remains active across multi-minute pauses up to `voiceCallSafetyWindow` (5m) until `StopListen`, `CONTROL_STOP_MIC`, or 5m expiry, and unconfirmed triggers still expire after `voiceIdleWindow`
+
+### Requirement: Adaptive barge-in RMS guard, preroll-free speaker verification, and 0.55 near-field isolation
+`Settings.from_env` SHALL default `DUQ_VOICE_SPEECH_MIN_RMS` to `450.0` and `DUQ_VOICE_BARGE_IN_MIN_RMS` to `900.0`. `BareVoiceSession` SHALL gate barge-in at `max(barge_in_min_rms, 0.38 * _owner_rms_ema)` when `barge_in_min_rms > 0`, exclude pre-onset preroll from barge and utterance speaker verification while keeping preroll for STT, cap continuous foreign barge probes, and score `0.55` relative-RMS frames in `SherpaSpeakerVerifier`.
+
+#### Scenario: Pipeline: Adaptive barge-in guard and post-onset speaker check reject background video
+- **GIVEN** `BareVoiceSession` and `SherpaSpeakerVerifier` with `barge_in_min_rms=900.0`, `speech_min_rms=450.0`, and an enrolled owner voiceprint
+- **WHEN** a verified owner utterance calibrates `_owner_rms_ema` (`~10000` RMS), background video (`2500..3200` RMS) or continuous foreign TV chatter plays during `play_text`, and a short owner command (`"Запусти!"`) follows 500 ms of background-video `_utt_preroll`
+- **THEN** adaptive `barge_min_rms` blocks background video from triggering barge-in, continuous foreign bursts lock out further probes after 4 misses or `score < 0.08` at `>= 1.0 s` until 300 ms of silence, `verify_utt` excludes `< _utt_onset_offset` preroll while `stt_utt` keeps preroll, and `0.55` relative-RMS active frames isolate loud near-field owner syllables over loud background video

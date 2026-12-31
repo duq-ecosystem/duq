@@ -1535,12 +1535,13 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	}
 	<-idleCh
 
-	// Only 6s later (16s total > 15s since CONTROL_CLEAR, < 15s since empty HUD_PHASE_IDLE) -> expired back to wake!
+	// Confirmed desktop call remains open across 30s+ pauses, and expires after 5m since CONTROL_CLEAR
+	// (4m51s after empty HUD_PHASE_IDLE < 5m, proving empty HUD_PHASE_IDLE did NOT extend activeUntil!).
 	for len(idleCh) > 0 {
 		<-idleCh
 	}
 	nowMu.Lock()
-	curTime = curTime.Add(6 * time.Second)
+	curTime = curTime.Add(4*time.Minute + 51*time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
 	<-wake.fed
@@ -1627,7 +1628,7 @@ func TestVoiceDesktopThinkingAndPlaybackExtendWindowAndResetHudOnExpiry(t *testi
 	player.flushErr = nil
 	player.mu.Unlock()
 	nowMu.Lock()
-	curTime = curTime.Add(20 * time.Second)
+	curTime = curTime.Add(5*time.Minute + 5*time.Second)
 	nowMu.Unlock()
 	rec.frames <- pcm
 	<-wake.fed
@@ -2727,4 +2728,203 @@ func TestPipelineDesktopNodeRingtoneAndRingingShield(t *testing.T) {
 			t.Fatalf("Run() error = %v", err)
 		}
 	})
+}
+
+// Pipeline: Confirmed desktop call persists 5 minutes and HUD_PHASE_LISTENING never shortens active window
+func TestPipelineConfirmedDesktopCallPersistsAndListeningNeverShortensWindow(t *testing.T) {
+	t.Parallel()
+	var nowMu sync.Mutex
+	curTime := time.Date(2026, 12, 30, 14, 0, 0, 0, time.UTC)
+	curNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curTime
+	}
+
+	key, err := nodes.ParseKey(alphaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secretstest.New()
+	if err := store.Put(t.Context(), secrets.Node("alpha"), key.Hash()); err != nil {
+		t.Fatal(err)
+	}
+	p7 := newFakeP7()
+	p7Srv := grpc.NewServer()
+	voicev1.RegisterVoiceServiceServer(p7Srv, p7)
+	p7Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if srvErr := p7Srv.Serve(p7Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+			t.Error(srvErr)
+		}
+	}()
+	t.Cleanup(p7Srv.Stop)
+	p7Conn, err := grpc.NewClient("passthrough:///p7-confirmed-persist",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p7Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p7Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	l := link.New(store, slog.New(slog.DiscardHandler), link.WithVoiceClient(voicev1.NewVoiceServiceClient(p7Conn)))
+	p1 := grpc.NewServer(grpc.StreamInterceptor(l.Authenticate))
+	desc, impl := l.Service()
+	p1.RegisterService(desc, impl)
+	nodev1.RegisterNodeVoiceServiceServer(p1, l)
+	p1Lis := bufconn.Listen(1 << 20)
+	go func() {
+		if srvErr := p1.Serve(p1Lis); srvErr != nil && !errors.Is(srvErr, grpc.ErrServerStopped) {
+			t.Error(srvErr)
+		}
+	}()
+	t.Cleanup(p1.Stop)
+	p1Conn, err := grpc.NewClient("passthrough:///core-confirmed-persist",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return p1Lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := p1Conn.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	rec := newFakeRecorder()
+	player := newFakePlayer()
+	wake := &fakeWake{fed: make(chan struct{}, 16)}
+	ctrl := node.NewVoiceController()
+	hudCh := make(chan node.HudSnapshot, 64)
+
+	alpha, err := nodes.ParseName("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- node.Run(ctx, p1Conn, node.Node{
+			Name:         node.FromNodesName(alpha),
+			Revision:     "R-confirmed-persist",
+			Log:          slog.New(slog.DiscardHandler),
+			TellReady:    func(context.Context) error { return nil },
+			VoiceControl: ctrl,
+			OnHud:        func(snap node.HudSnapshot) { hudCh <- snap },
+			Voice: &node.Voice{
+				Recorder:        rec,
+				Player:          player,
+				Codec:           fakeCodec{},
+				Wake:            wake,
+				Now:             curNow,
+				DisableRingtone: true,
+			},
+		}, node.FromNodesKey(key))
+	}()
+
+	waitHud := func(pred func(node.HudSnapshot) bool) node.HudSnapshot {
+		t.Helper()
+		for {
+			select {
+			case snap := <-hudCh:
+				if pred(snap) {
+					return snap
+				}
+			case <-ctx.Done():
+				t.Fatal("context canceled waiting for HUD snapshot")
+			}
+		}
+	}
+
+	<-p7.gotUp
+	<-rec.started
+	pcm := bytes.Repeat([]byte{9}, 640)
+
+	// 1. TriggerListen -> HUD_PHASE_THINKING confirms the call (5m window).
+	// A subsequent HUD_PHASE_LISTENING must NEVER shorten activeUntil back to 15s during a 45s ui_task!
+	ctrl.TriggerListen()
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_THINKING, UserText: "Запусти проверку"},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudThinking })
+	p7.downCh <- &voicev1.AudioDown{
+		Node:  "alpha",
+		Epoch: 1,
+		Hud:   &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_LISTENING},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+
+	// Advance 45s (> 15s) and 3m30s (4m15s total < 5m): call stays open and streams mic frames without wake word!
+	for _, delta := range []time.Duration{45 * time.Second, 210 * time.Second} {
+		nowMu.Lock()
+		curTime = curTime.Add(delta)
+		nowMu.Unlock()
+		rec.frames <- pcm
+		if up := <-p7.gotUp; !bytes.Equal(up.GetOpusFrame(), pcm) {
+			t.Fatalf("expected active uplink frame after %v, got %+v", delta, up)
+		}
+	}
+
+	// 2. StopListen resets callConfirmed so a subsequent unconfirmed TriggerListen expires in 15s!
+	ctrl.StopListen()
+	waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+	var sawHangUp bool
+	for !sawHangUp {
+		if (<-p7.gotUp).GetHangUp() {
+			sawHangUp = true
+		}
+	}
+
+	ctrl.TriggerListen()
+	waitHud(func(s node.HudSnapshot) bool { return s.CallActive && s.Phase == node.HudListening })
+	nowMu.Lock()
+	curTime = curTime.Add(16 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+	waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+
+	// 3. Incoming CONTROL_RING -> AcceptCall also confirms the call for the full 5m window!
+	p7.downCh <- &voicev1.AudioDown{
+		Node:    "alpha",
+		Epoch:   2,
+		Control: voicev1.Control_CONTROL_RING,
+		Hud:     &voicev1.HudState{Phase: voicev1.HudPhase_HUD_PHASE_RINGING},
+	}
+	waitHud(func(s node.HudSnapshot) bool { return s.Phase == node.HudRinging })
+	ctrl.AcceptCall()
+	var sawAccepted bool
+	for !sawAccepted {
+		if (<-p7.gotUp).GetCallAccepted() {
+			sawAccepted = true
+		}
+	}
+	nowMu.Lock()
+	curTime = curTime.Add(60 * time.Second)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	if up := <-p7.gotUp; !bytes.Equal(up.GetOpusFrame(), pcm) {
+		t.Fatalf("expected active uplink frame 60s after AcceptCall, got %+v", up)
+	}
+
+	// Advance past 5m safety window -> expires back to wake standby and resets callConfirmed.
+	nowMu.Lock()
+	curTime = curTime.Add(5 * time.Minute)
+	nowMu.Unlock()
+	rec.frames <- pcm
+	<-wake.fed
+	waitHud(func(s node.HudSnapshot) bool { return !s.CallActive && s.Phase == node.HudIdle })
+
+	cancel()
+	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v", err)
+	}
 }

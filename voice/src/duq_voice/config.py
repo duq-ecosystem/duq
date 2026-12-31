@@ -45,12 +45,12 @@ class Settings:
             min_value=0,
         )
         barge_in_min_rms = _parse_float(
-            source.get("DUQ_VOICE_BARGE_IN_MIN_RMS", "180"),
+            source.get("DUQ_VOICE_BARGE_IN_MIN_RMS", "900.0"),
             "DUQ_VOICE_BARGE_IN_MIN_RMS",
             min_value=0.0,
         )
         speech_min_rms = _parse_float(
-            source.get("DUQ_VOICE_SPEECH_MIN_RMS", "90"),
+            source.get("DUQ_VOICE_SPEECH_MIN_RMS", "450.0"),
             "DUQ_VOICE_SPEECH_MIN_RMS",
             min_value=0.0,
         )

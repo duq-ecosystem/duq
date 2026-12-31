@@ -420,6 +420,9 @@
     if (actState === 'interrupted') {
       return actStep;
     }
+    if (curPhase === 'listening') {
+      return s.userText || s.statusText || 'Listening…';
+    }
     if (actStep && curPhase !== 'listening' && curPhase !== 'speaking') {
       return actStep;
     }
