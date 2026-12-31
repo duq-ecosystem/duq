@@ -12,7 +12,10 @@ import (
 // An error after ctx has ended is returned as-is because the step was stopped rather than failed.
 func runCall(ctx context.Context, log *slog.Logger, name string, run func() (tools.Result, error)) (tools.Result, error) {
 	res, err := run()
-	if err == nil || ctx.Err() != nil {
+	if err == nil {
+		return recordTurnBlobs(ctx, res), nil
+	}
+	if ctx.Err() != nil {
 		return res, err
 	}
 	log.ErrorContext(ctx, "tool call failed", "tool", name, "error", err)

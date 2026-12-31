@@ -471,7 +471,7 @@ func TestMediaHelpersEdgeCases(t *testing.T) {
 		{Filename: "a.txt", Content: "12345"},
 		{Filename: ".", Content: "ok"},
 	} {
-		if _, _, _, msg := decodeSendFilePayload(args, 3); msg == "" {
+		if _, _, _, msg := decodeSendFilePayload(args, nil, 3); msg == "" {
 			t.Fatalf("expected error for %+v", args)
 		}
 	}
@@ -489,5 +489,254 @@ func TestMediaHelpersEdgeCases(t *testing.T) {
 	}
 	if _, ok := ExtractTurnMedia(journal.Turn{Events: []journal.Recorded{{Data: []byte("{bad")}}}, 0); ok {
 		t.Fatal("expected false for invalid json")
+	}
+	var nilBlobs *turnBlobs
+	if notes := nilBlobs.record([]tools.Blob{{Data: []byte("x")}}); notes != nil {
+		t.Fatalf("nil turnBlobs.record = %v, want nil", notes)
+	}
+	if _, errMsg := nilBlobs.lookup("blob_1"); !strings.Contains(errMsg, "no tool blobs recorded in this turn") {
+		t.Fatalf("nil turnBlobs.lookup = %q", errMsg)
+	}
+	tb := newTurnBlobs()
+	if notes := tb.record(nil); notes != nil {
+		t.Fatalf("empty record = %v, want nil", notes)
+	}
+	plainRes := tools.Result{Content: "untouched", Blobs: []tools.Blob{{Data: []byte("x")}}}
+	if got := recordTurnBlobs(t.Context(), plainRes); !got.Equal(plainRes) {
+		t.Fatalf("recordTurnBlobs without mediaTarget = %+v, want %+v", got, plainRes)
+	}
+}
+
+// Pipeline: send_file delivers turn tool blobs without base64
+func TestPipelineSendFileDeliversTurnToolBlobsWithoutBase64(t *testing.T) {
+	t.Parallel()
+	ch := channeltest.New("telegram")
+	mediaCh := ch.Media()
+
+	sfTool, err := NewSendFile(16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := toolstest.New()
+	src.Add(sfTool, sfTool.Call)
+	src.Add(tools.Tool{Name: "snap_chart"}, func(_ context.Context, raw json.RawMessage) (tools.Result, error) {
+		var arg struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.Unmarshal(raw, &arg); err != nil {
+			return tools.Result{}, err
+		}
+		switch arg.Mode {
+		case "text_only":
+			return tools.Result{Content: "plain text"}, nil
+		case "empty_blob_and_two":
+			return tools.Result{
+				Content: "chart ready",
+				Blobs: []tools.Blob{
+					{Name: "empty.jpg", MimeType: "image/jpeg", Data: nil},
+					{Name: "first.jpg", MimeType: "image/jpeg", Data: []byte("jpeg-one")},
+					{Name: "second.bin", MimeType: "", Data: []byte("raw-bytes-16byte")},
+				},
+			}, nil
+		case "empty_content_png":
+			return tools.Result{
+				Blobs: []tools.Blob{
+					{Name: "third.png", MimeType: "image/png", Data: []byte("png-three")},
+				},
+			}, nil
+		case "oversized":
+			return tools.Result{
+				Content: "big",
+				Blobs: []tools.Blob{
+					{Name: "huge.jpg", MimeType: "image/jpeg", Data: []byte("12345678901234567")},
+				},
+			}, nil
+		default:
+			return tools.Result{}, nil
+		}
+	})
+
+	turnNum := 0
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		turnNum++
+		if turnNum == 1 {
+			// Empty turn blobs check before any blob-producing tool runs.
+			noBlobs, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"early.jpg","blob_id":"latest"}`))
+			if callErr != nil || !noBlobs.IsError || !strings.Contains(noBlobs.Content, "no tool blobs recorded in this turn") {
+				t.Errorf("empty turn blobs = (%+v, %v)", noBlobs, callErr)
+			}
+
+			// Text-only tool result must remain untouched (no trailing newline).
+			txtRes, callErr := req.Tools.Call(ctx, "snap_chart", json.RawMessage(`{"mode":"text_only"}`))
+			if callErr != nil || txtRes.Content != "plain text" {
+				t.Errorf("text_only = (%+v, %v)", txtRes, callErr)
+			}
+
+			// Tool returning an empty blob (ignored) + 2 valid blobs.
+			r1, callErr := req.Tools.Call(ctx, "snap_chart", json.RawMessage(`{"mode":"empty_blob_and_two"}`))
+			if callErr != nil || r1.IsError {
+				t.Fatalf("snap_chart(empty_blob_and_two) = (%+v, %v)", r1, callErr)
+			}
+			wantR1 := "chart ready\n[blob_id=blob_1 mime=image/jpeg bytes=8]\n[blob_id=blob_2 mime=application/octet-stream bytes=16]"
+			if r1.Content != wantR1 {
+				t.Errorf("r1.Content = %q, want %q", r1.Content, wantR1)
+			}
+
+			// Send blob_1 without extension or mime_type -> inferred from blob.MimeType ("image/jpeg") as photo.
+			s1, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"btcusdt_chart","blob_id":"blob_1","caption":"BTC 1D"}`))
+			if callErr != nil || s1.IsError || s1.Content != "sent photo btcusdt_chart (image/jpeg, 8 bytes)" {
+				t.Errorf("send blob_1 = (%+v, %v)", s1, callErr)
+			}
+
+			// Send blob_2 (exact maxBytes=16, empty blob.MimeType) -> sent as document.
+			s2, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"dump.dat","blob_id":"blob_2","caption":"exact limit"}`))
+			if callErr != nil || s2.IsError || s2.Content != "sent file dump.dat (application/octet-stream, 16 bytes)" {
+				t.Errorf("send blob_2 = (%+v, %v)", s2, callErr)
+			}
+
+			// Tool with empty Content + PNG blob -> no leading newline, becomes blob_3 and "latest".
+			r2, callErr := req.Tools.Call(ctx, "snap_chart", json.RawMessage(`{"mode":"empty_content_png"}`))
+			if callErr != nil || r2.Content != "[blob_id=blob_3 mime=image/png bytes=9]" {
+				t.Errorf("r2.Content = %q, err=%v", r2.Content, callErr)
+			}
+
+			// Send "latest" with explicit mime_type override and as_document.
+			s3, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"chart.png","blob_id":" latest ","mime_type":"image/webp","as_document":true}`))
+			if callErr != nil || s3.IsError || s3.Content != "sent file chart.png (image/webp, 9 bytes)" {
+				t.Errorf("send latest = (%+v, %v)", s3, callErr)
+			}
+
+			// Oversized blob (17 bytes > maxBytes=16) rejected.
+			if _, callErr = req.Tools.Call(ctx, "snap_chart", json.RawMessage(`{"mode":"oversized"}`)); callErr != nil {
+				t.Fatal(callErr)
+			}
+			sBig, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"huge.jpg","blob_id":"blob_4"}`))
+			if callErr != nil || !sBig.IsError || !strings.Contains(sBig.Content, "file is too large (17 bytes; limit is 16 bytes)") {
+				t.Errorf("oversized blob = (%+v, %v)", sBig, callErr)
+			}
+
+			// Invalid / unknown blob IDs and mutual exclusion errors.
+			for _, badJSON := range []string{
+				`{"filename":"a.jpg","blob_id":"blob_0"}`,
+				`{"filename":"a.jpg","blob_id":"blob_5"}`,
+				`{"filename":"a.jpg","blob_id":"blob_01"}`,
+				`{"filename":"a.jpg","blob_id":"blob_abc"}`,
+				`{"filename":"a.jpg","blob_id":"other"}`,
+				`{"filename":"a.jpg"}`,
+				`{"filename":"a.jpg","content":"hi","blob_id":"blob_1"}`,
+				`{"filename":"a.jpg","data_base64":"aGk=","blob_id":"blob_1"}`,
+				`{"filename":"a.jpg","content":"hi","data_base64":"aGk=","blob_id":"blob_1"}`,
+			} {
+				badRes, badErr := req.Tools.Call(ctx, "send_file", json.RawMessage(badJSON))
+				if badErr != nil || !badRes.IsError {
+					t.Errorf("expected error result for %s, got (%+v, %v)", badJSON, badRes, badErr)
+				}
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Charts delivered.")}, nil
+		}
+
+		// Turn 2: turnBlobs must be isolated per turn (blob_1 from turn 1 must not leak).
+		leaked, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"leak.jpg","blob_id":"blob_1"}`))
+		if callErr != nil || !leaked.IsError || !strings.Contains(leaked.Content, "no tool blobs recorded in this turn") {
+			t.Errorf("turn 2 isolation = (%+v, %v)", leaked, callErr)
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Isolated.")}, nil
+	})
+
+	a := newMediaTestAgent(t, eng, src, mediaCh)
+	for _, id := range []string{"m1", "m2"} {
+		if err := a.started.intake.accept(t.Context(), mediaCh, channel.Inbound{ID: id, Sender: "42", Address: "42", Text: "go"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.ledger.refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.started.turns.advance(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	calls := ch.Calls()
+	if len(calls) < 5 {
+		t.Fatalf("calls = %v, want at least 5", calls)
+	}
+	if !strings.Contains(calls[0], "photo 42: btcusdt_chart (image/jpeg, 8 bytes) | BTC 1D") {
+		t.Fatalf("calls[0] = %q", calls[0])
+	}
+	if !strings.Contains(calls[1], "document 42: dump.dat (application/octet-stream, 16 bytes) | exact limit") {
+		t.Fatalf("calls[1] = %q", calls[1])
+	}
+	if !strings.Contains(calls[2], "document 42: chart.png (image/webp, 9 bytes)") {
+		t.Fatalf("calls[2] = %q", calls[2])
+	}
+}
+
+func TestApprovedConsequentialToolBlobAvailableToSendFile(t *testing.T) {
+	t.Parallel()
+	ch := channeltest.New("telegram")
+	mediaCh := ch.Media()
+
+	sfTool, err := NewSendFile(1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := toolstest.New()
+	src.Add(sfTool, sfTool.Call)
+	src.Add(tools.Tool{Name: "gated_chart", Consequences: true}, func(_ context.Context, _ json.RawMessage) (tools.Result, error) {
+		return tools.Result{
+			Content: "rendered",
+			Blobs:   []tools.Blob{{Name: "approved.jpg", MimeType: "image/jpeg", Data: []byte("approved-jpeg")}},
+		}, nil
+	})
+
+	step := 0
+	eng := enginetest.New(func(ctx context.Context, req engine.Request) (engine.Reply, error) {
+		step++
+		if step == 1 {
+			if _, callErr := req.Tools.Call(ctx, "gated_chart", json.RawMessage(`{}`)); callErr != nil {
+				t.Errorf("gated_chart pending = %v", callErr)
+			}
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Approve chart?")}, nil
+		}
+		res, callErr := req.Tools.Call(ctx, "send_file", json.RawMessage(`{"filename":"approved.jpg","blob_id":"blob_1"}`))
+		if callErr != nil || res.IsError {
+			t.Errorf("send_file after approval = (%+v, %v)", res, callErr)
+		}
+		return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "Sent approved chart.")}, nil
+	})
+
+	a := newMediaTestAgent(t, eng, src, mediaCh)
+	if err := a.started.intake.accept(t.Context(), mediaCh, channel.Inbound{ID: "m1", Sender: "42", Address: "42", Text: "chart"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.intake.accept(t.Context(), mediaCh, channel.Inbound{
+		ID:      "m2",
+		Sender:  "42",
+		Address: "42",
+		Press:   channel.ApprovalPress{ID: "1-1", Approved: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ledger.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.started.turns.advance(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	foundPhoto := false
+	for _, c := range ch.Calls() {
+		if strings.Contains(c, "photo 42: approved.jpg (image/jpeg, 13 bytes)") {
+			foundPhoto = true
+		}
+	}
+	if !foundPhoto {
+		t.Fatalf("expected approved.jpg photo delivery in calls %v", ch.Calls())
 	}
 }

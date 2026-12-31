@@ -99,6 +99,7 @@ func (tr *turns) step(ctx context.Context, t *turn) (err error) {
 		ctx, finish = tr.startTurn(ctx, t.seq, string(t.input.Kind), t.input.Channel)
 		defer func() { finish(outcome, cmp.Or(err, turnErr)) }()
 	}
+	ctx = tr.bindTurnMedia(ctx, t)
 	switch spec := kinds[t.input.Kind]; {
 	case spec.closesApprovals:
 		err = tr.approvals.closeUnanswered(ctx, t)
@@ -305,6 +306,13 @@ func groupPlaceFromContext(ctx context.Context) (turnPlace, bool) {
 	return p, true
 }
 
+func (tr *turns) bindTurnMedia(ctx context.Context, t *turn) context.Context {
+	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
+		return withMediaSender(ctx, ms, t.input.Address)
+	}
+	return ctx
+}
+
 func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) context.Context {
 	call = withTurnPlace(call, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle, t.isGroupChat())
 	call = speech.WithReplyMode(call, func(modality string) {
@@ -321,9 +329,7 @@ func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) con
 			return vs.SendVoice(call, t.input.Address, ogg)
 		})
 	}
-	if ms, ok := tr.channels[t.input.Channel].(channel.MediaSender); ok {
-		call = withMediaSender(call, ms, t.input.Address)
-	}
+	call = tr.bindTurnMedia(call, t)
 	if ch := tr.channels[t.input.Channel]; ch != nil {
 		ownerTurn := t.isOwnerTurn()
 		var allowTarget func(context.Context, string) (string, error)
