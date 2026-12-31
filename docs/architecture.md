@@ -6,13 +6,13 @@ Rules are numbered; cite the ID.
 
 | ID | Process | Runs where | Responsibility |
 |---|---|---|---|
-| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, the nest loopback gRPC listener, and Duq's own keys, sealed in P-2 |
-| P-2 | Postgres | server, compose | The only store of state |
-| P-4 | `duq-node` | client devices; a host service, not a container | Acts on paired devices (laptop, phone, speaker), drives native device audio (PipeWire echo-cancel, Opus 20 ms, `openWakeWord`), and renders the local loopback Duck HUD and system tray |
-| P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations such as `SwitchEngine` (`duq switch`) and bounded server `bash` (`ExecCommand`) over loopback gRPC (`DUQ_NEST_ADDR`) |
+| P-1 | `duq` (core) | server, compose | The agent, one Go process: all logic, the channels, `ClientService` & Mini App HTTPS listener, the nodes' TLS listener, the nest loopback gRPC listener, persistent OpenTelemetry collector, and Duq's own keys, sealed in P-2 |
+| P-2 | Postgres | server, compose | The only store of state (`events`, `users`, `channel_accounts`, `connectors`, `connector_tools`, `nodes`, `node_transfers`, `triggers`, `skills`, `secrets`, `telemetry_spans`, `telemetry_usage`) |
+| P-4 | `duq-node` | client devices (Linux, Windows, Android); a host service/app, not a container | Acts on paired devices (commands, direct LAN TLS 1.3 or relay file transfers, `cua/browser` Chrome MV3 `"Duq"` tab-group bridge via `duq-node browser-bridge`, `cua/desktop` native `AT-SPI2` / `IUIAutomation` GUI control), drives native device audio (Linux PipeWire AEC, Windows WASAPI, Android hardware AEC, Opus 20 ms, ONNX `openWakeWord`), and renders the local loopback Duck HUD, `Duq Screen Frame` presence border, and system tray |
+| P-8 | `duq nest` | server; a host service, not a container | Server-side host daemon ("hands" on the machine Duq is deployed on): executes host operations (`SwitchEngine` via `duq switch`, bounded server `bash` via `ExecCommand`, and headless Chromium browser automation via `cua/browser` + `EnsureBrowser`) over loopback gRPC (`DUQ_NEST_ADDR`) |
 | P-5 | `duq engine` | server, compose; only for an engine with a vendor's runtime | Runs the vendor's runtime as its child on the `runtime` network, apart from every other process |
 | P-6 | `duq packages` | server, compose | Runs the MCP servers published as npm and PyPI packages as its children, one process a session, on the `packages` network, apart from every other process |
-| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (Silero VAD, Smart Turn v3.2, GigaAM v4 ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
+| P-7 | `voice` (`duq-voice`) | server, compose | Real-time speech models (Silero VAD, GTCRN denoiser, CAM++ speaker verification, Smart Turn v3.2, GigaAM v4 ASR, Piper TTS), 20 ms Opus pacing, and `VoiceService.Brain` gRPC stream on the internal `voice` network |
 
 P-3, the message bus, is gone with the bus; the numbers of the others are kept, as the rules and the specs cite them.
 
@@ -23,75 +23,96 @@ flowchart TB
     subgraph outside ["Outside &amp; Owner Devices"]
         tg["Telegram Bot API"]
         tma["Owner's Telegram Mini App"]
-        p4["P-4: duq-node (host service)<br/>NodeService + NodeVoiceService.Stream<br/>PipeWire AEC · Opus · openWakeWord"]
+        p4["P-4: duq-node (Linux / Windows / Android)<br/>NodeService + NodeVoiceService.Stream<br/>Duq HUD · Screen Frame · cua/desktop · LAN TLS files"]
+        chrome["Owner's Open Chrome / Edge<br/>MV3 Duq Browser Bridge · yellow 'Duq' tab group"]
         prov["Model provider API<br/>(native engine)"]
         vendor["Vendor cloud<br/>(Anthropic / Google)"]
-        mcp["Remote MCP servers<br/>&amp; OAuth authorization servers"]
+        mcp["Remote MCP &amp; A2A servers<br/>&amp; OAuth authorization servers"]
         reg["Official MCP Registry"]
         hub["duq-hub (DUQ_HUB_URL)<br/>/oauth/* · /catalog/connectors · /peers/* · /mcp"]
+        otlp["Optional OTLP Collector<br/>(OTEL_EXPORTER_OTLP_ENDPOINT)"]
     end
 
-    subgraph host ["Server (Docker Compose)"]
-        p1["P-1: duq (core)<br/>one Go process"]
+    subgraph server_host ["Server Machine"]
+        p8["P-8: duq nest (host systemd service)<br/>NestService: SwitchEngine, ExecCommand (bash),<br/>headless Chromium (cua/browser)"]
 
-        subgraph net_default ["default network"]
-            p2[("P-2: Postgres 18<br/>events, users, channel_accounts,<br/>connectors, connector_tools, nodes, secrets")]
-        end
+        subgraph host ["Docker Compose"]
+            p1["P-1: duq (core)<br/>one Go process"]
 
-        subgraph net_runtime ["runtime network (P-1 &amp; P-5 only)"]
-            p5["P-5: duq engine<br/>child CLI runtime (claude / antigravity)"]
-        end
+            subgraph net_default ["default network"]
+                p2[("P-2: Postgres 18<br/>events, users, channel_accounts,<br/>connectors, connector_tools, nodes, node_transfers,<br/>triggers, skills, secrets, telemetry_spans, telemetry_usage")]
+            end
 
-        subgraph net_packages ["packages network (P-1 &amp; P-6 only)"]
-            p6["P-6: duq packages<br/>child npx / uvx MCP processes"]
-        end
+            subgraph net_runtime ["runtime network (P-1 &amp; P-5 only)"]
+                p5["P-5: duq engine<br/>child CLI runtime (claude / antigravity)"]
+            end
 
-        subgraph net_voice ["voice network (P-1 &amp; P-7 only)"]
-            p7["P-7: voice (duq-voice)<br/>VoiceService: Transcribe, Synthesize,<br/>Converse, Stream, Brain"]
+            subgraph net_packages ["packages network (P-1 &amp; P-6 only)"]
+                p6["P-6: duq packages<br/>child npx / uvx MCP processes"]
+            end
+
+            subgraph net_voice ["voice network (P-1 &amp; P-7 only)"]
+                p7["P-7: voice (duq-voice)<br/>VoiceService: Transcribe, Synthesize,<br/>Converse, Call, Stream, Brain"]
+            end
         end
     end
 
     p1 <-->|"HTTPS long polling"| tg
-    tma <-->|"HTTPS :8443 (DUQ_CLIENT_PORT)<br/>Let's Encrypt TLS-ALPN-01 · ConnectRPC"| p1
+    tma <-->|"HTTPS :443/:8443 (DUQ_CLIENT_PORT)<br/>Let's Encrypt TLS-ALPN-01 · ConnectRPC"| p1
     p4 <-->|"gRPC over TLS 1.3 :9090 (DUQ_NODES_PORT)<br/>SHA-256 SPKI pin + node bearer key"| p1
+    chrome <-->|"Native Messaging stdio (duq-node browser-bridge)<br/>+ authenticated loopback WebSocket CDP 1.3"| p4
+    p8 <-->|"loopback gRPC :9095 (DUQ_NEST_PORT)<br/>grpctunnel + nest bearer key"| p1
 
     p1 <-->|"SQL"| p2
-    p1 <-->|"gRPC :9091"| p5
-    p5 -->|" HTTPS "| vendor
+    p1 <-->|"gRPC :9091 (otelgrpc)"| p5
+    p5 -->|"HTTPS"| vendor
     p1 <-->|"gRPC :9092"| p6
-    p1 <-->|"gRPC :9094"| p7
+    p1 <-->|"gRPC :9094 (traceparent)"| p7
 
     p1 -->|"HTTPS"| prov
     p1 <-->|"HTTPS (SSRF-guarded public dialer)"| mcp
     p1 -->|"HTTPS (public dialer)"| reg
     p1 <-->|"HTTPS (public dialer)"| hub
+    p1 -.->|"OTLP/HTTP (opt-in, masked)"| otlp
 ```
 
 P-1 to P-2 (SQL), to the Telegram Bot API (HTTPS, long polling), to the model provider (HTTPS), to P-5 (gRPC on the
 `runtime` network, the call of a vendor's runtime), to P-6 (gRPC on the `packages` network, the input and output of a
-package), and to P-7 (gRPC on the `voice` network, `Speech` and `VoiceService.Brain`). P-5 to its runtime (child
-process, the runtime's protocol), and the runtime to its vendor (HTTPS). P-6 to its packages (child processes, MCP over
-their standard streams), which reach the internet as they choose, npm and PyPI at their start. P-4, P-5, P-6 and P-7
-have no connection to P-2: P-5, P-6 and P-7 are each on an internal network of its own shared with P-1 alone, with no
-published host port and none of Duq's secrets.
+package), and to P-7 (gRPC on the `voice` network, `Speech` and `VoiceService.Brain`). P-8 connects to P-1 on
+`127.0.0.1:DUQ_NEST_PORT` authenticating with `DUQ_NEST_KEY` (`secrets.Nest()`) and serves `NestService` over a
+`grpctunnel.v1` reverse tunnel (`Info`, `SwitchEngine`, `ExecCommand`, `BrowserTabs`/`BrowserSnapshot`/`BrowserAct`,
+and `ScreenWindows`/`ScreenSnapshot`/`ScreenAct`). P-5 to its runtime (child process, the runtime's protocol), and the
+runtime to its vendor (HTTPS). P-6 to its packages (child processes, MCP over their standard streams), which reach the
+internet as they choose, npm and PyPI at their start. P-4, P-5, P-6, P-7, and P-8 have no connection to P-2: P-5, P-6,
+and P-7 are each on an internal network of its own shared with P-1 alone, with no published host port and none of Duq's
+secrets.
 
 P-4 connects to P-1 on `DUQ_NODES_PORT` over TLS 1.3 with SHA-256 SPKI pinning (`DUQ_NODE_TLS_PIN`) and its node key,
 multiplexing the `grpctunnel.v1` reverse tunnel (`NodeService`) and full-duplex `NodeVoiceService.Stream` (which P-1
-bridges to P-7). P-1 serves the embedded Telegram Mini App (`internal/webapp`) and `ClientService`
-(`proto/duq/client/v1`, ConnectRPC) directly over HTTPS on `DUQ_CLIENT_PORT` using `certmagic` Let's Encrypt
-TLS-ALPN-01 (`shortlived` ACME profile for IP origins, default profile for domain names), answering only requests
-carrying valid owner Telegram launch data (`Authorization: tma <initData>`) or a paired node's bearer credentials
+bridges to P-7). On desktop nodes with an active GUI session, P-4 unpacks the embedded `Duq Browser Bridge` Manifest V3
+extension and registers Native Messaging manifests (`duq-node browser-bridge`) so browser tasks operate inside the
+owner's open Chromium-family browser within a yellow `"Duq"` tab group (`browser.ModeAuto`), falling back to
+`DevToolsActivePort`/CDP attach or an isolated managed profile when no extension session is connected. P-1 serves the
+embedded Telegram Mini App (`internal/webapp`) and `ClientService` (`proto/duq/client/v1`, ConnectRPC) directly over
+HTTPS on `DUQ_CLIENT_PORT` using `certmagic` Let's Encrypt TLS-ALPN-01 (`shortlived` ACME profile for IP origins,
+default profile for domain names), answering only requests carrying valid owner Telegram launch data
+(`Authorization: tma <initData>`) or a paired node's bearer credentials
 (`Authorization: node <id-or-name>:<DUQ_NODE_KEY>`). P-1's operational HTTP port
-(`DUQ_HTTP_PORT`: `GET /health` and `GET /nodes/{name}`) binds to `127.0.0.1` only.
+(`DUQ_HTTP_PORT`: `GET /health`, `GET /nest`, and `GET /nodes/{name}`) binds to `127.0.0.1` only.
 
-P-1 connects outward to the MCP servers the owner connected (including `subscriptions/listen` resource streams), to
-their authorization servers, to the official MCP Registry and to the project's hub at `DUQ_HUB_URL` (HTTPS), only at
-public addresses: the dialer of these connections refuses a loopback, private, link-local, unspecified or multicast
-address. The hub is the project's site, a system outside this repository: the owner's browser returns to it after a
-sign-in to an MCP server, authorization servers fetch Duq's client document from it, and P-1 takes the outcome of its
-sign-in (`POST /oauth/outcome`), reads the curated verified connector catalog (`GET /catalog/connectors`), and reports
-opt-in replica telemetry (`POST /peers/register`, `POST /peers/heartbeat`). The stack has no message broker. Software
-outside this repository connects to Duq by MCP or by A2A.
+W3C `traceparent` context propagates end-to-end across P-1, P-5, P-8, and P-4 over `otelgrpc`, across `mcpbridge` tool
+calls via `_meta.traceparent`, and across P-7 `VoiceService.Brain` turns via `BrainCommand.traceparent` /
+`BrainEvent.telemetry_events`, persisting masked spans and per-task token usage into `telemetry_spans` and
+`telemetry_usage` (and optionally exporting over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set).
+
+P-1 connects outward to the MCP and A2A servers the owner connected (including `subscriptions/listen` resource streams
+and `a2a://tasks/updates`), to their authorization servers, to the official MCP Registry, and to the project's hub at
+`DUQ_HUB_URL` (HTTPS), only at public addresses: the dialer of these connections refuses a loopback, private,
+link-local, unspecified or multicast address. The hub is the project's site, a system outside this repository: the
+owner's browser returns to it after a sign-in to an MCP server, authorization servers fetch Duq's client document from
+it, and P-1 takes the outcome of its sign-in (`POST /oauth/outcome`), reads the curated verified connector catalog
+(`GET /catalog/connectors`), and reports opt-in replica telemetry (`POST /peers/register`, `POST /peers/heartbeat`).
+The stack has no message broker. Software outside this repository connects to Duq by MCP or by A2A.
 
 ### Core Layers (`P-1`)
 
@@ -103,24 +124,26 @@ flowchart TB
         in_ch["internal/channel/telegram &amp; internal/channel/node"]
         in_cl["internal/client (ClientService) &amp; internal/webapp (Mini App)"]
         in_vb["internal/voice/brain (VoiceService.Brain)"]
-        in_api["internal/api (/health, /nodes/{name})"]
+        in_api["internal/api (/health, /nest, /nodes/{name})"]
     end
 
     subgraph app ["Application Layer (machine-free)"]
-        ag["internal/agent, internal/persona &amp; internal/evals<br/>ledger, intake, turns, context, persona contours, joining, approval, lookback, behavioural drift suite"]
-        cm["internal/connectors/manager<br/>connect, OAuth waits, tool decisions, MCP subscriptions"]
+        ag["internal/agent, internal/persona &amp; internal/evals<br/>ledger, intake, turns, 1M context &amp; observation masking,<br/>async watermark compaction, persona contours, approval, lookback, evals"]
+        cm["internal/connectors/manager<br/>connect, multi-account OAuth, tool decisions, MCP/A2A subscriptions"]
+        tools_app["Built-in Tool Orchestration<br/>internal/ui/tools (browser_*, screen_*, host_exec, ui_task)<br/>internal/nest/tools (bash) · internal/nodes/manager (node_*)<br/>internal/skills/tools · internal/triggers/runner"]
         disc["internal/discovery &amp; internal/approval (Gate)"]
         pair["internal/pairing &amp; internal/command/enginecommand"]
     end
 
-    subgraph ports ["Ports (stdlib + value packages: dialog, said, tools)"]
+    subgraph ports ["Ports (stdlib + value packages: dialog, said, tools, ui)"]
         pt["engine · channel · command · identity · journal · secrets<br/>nest · nodes · ui · tools · triggers · skills · connectors · speech"]
     end
 
-    subgraph outbound ["Outbound Adapters"]
-        out_pg["Postgres stores<br/>identity, journal, secrets, connectors, nodes, triggers, skills"]
-        out_eng["Engine adapters<br/>native, claude, antigravity, remote, mcpbridge"]
-        out_mcp["Connector adapters<br/>mcp, a2a, packages, registry, hub"]
+    subgraph outbound ["Outbound Adapters &amp; Observability"]
+        out_pg["Postgres stores<br/>identity, journal, secrets, connectors, nodes, triggers, skills, telemetry/postgres"]
+        out_tel["internal/telemetry<br/>TracerProvider, MaskingSpanProcessor, BatchExporter, watchdog, opt-in OTLP"]
+        out_eng["Engine adapters (over github.com/duq-ecosystem/engine)<br/>native, claude, antigravity, remote, mcpbridge"]
+        out_mcp["Connector &amp; Geocoder adapters<br/>mcp, a2a, packages, registry, hub, identity/geocoder"]
         out_sp["Speech, Nest &amp; Nodes adapters<br/>speech/grpc, speech/tools, nest/link, nodes/link, tunnel/tls"]
     end
 
@@ -130,6 +153,33 @@ flowchart TB
     inbound --> app
     app --> ports
     outbound -.->|"implements"| ports
+```
+
+### Live Voice, Computer Use & Telemetry Correlation
+
+```mermaid
+sequenceDiagram
+    participant Owner as "Owner (Voice / Duq HUD / Telegram)"
+    participant P4 as "P-4: duq-node (HUD + Frame + cua)"
+    participant P7 as "P-7: duq-voice (VAD / Smart Turn / ASR / TTS)"
+    participant P1 as "P-1: duq core (agent / Brain / ui_task / telemetry)"
+    participant P2 as "P-2: Postgres (events + telemetry_*)"
+
+    Owner->>P4: Speaks or submits request in Duq HUD / Telegram
+    opt Live full-duplex voice on paired node
+        P4->>P1: NodeVoiceService.Stream (20 ms Opus)
+        P1->>P7: VoiceService.Stream
+        P7->>P1: BrainEvent (utterance + traceparent + speaker_verified/smart_turn/stt_ms)
+        P1->>P7: BrainCommand (streamed talker reply, specUIGate parallel trigger)
+        P7-->>P4: Piper TTS Opus frames (1.5 s streaming echo shield)
+    end
+    P1->>P1: Start duq.turn -> ui_task (CheapEngine, pre-seeded 1st frame, vision=false default)
+    P1->>P4: BrowserTabs / BrowserAct or ScreenWindows / ScreenAct (otelgrpc traceparent)
+    P4->>P4: Show #FACC15 Duq Screen Frame + yellow 'Duq' Chrome tab group + Soft-Pause pointer guard
+    P4-->>P1: Pruned @e1..@eN AXTree (+ optional Set-of-Marks JPEG Blob)
+    P1->>P4: Scoped teardown (close temp tabs/windows, EndSession detaches chrome.debugger &amp; frame)
+    P1->>P2: Append immutable events + flush masked telemetry_spans &amp; telemetry_usage
+    P1-->>Owner: Final answer &amp; full inspectable trace via telemetry tool / Mini App
 ```
 
 ## Entities
@@ -211,12 +261,14 @@ flowchart TB
 - **A-4** A port is small: at most five methods. A capability that needs more from a boundary adds a new interface
   to the port package; it does not widen an interface unless every adapter implements the addition.
 - **A-5** gRPC carries the call of a vendor's runtime, which streams its answer, from P-1 to P-5, the input and
-  output of a package between P-1 and P-6, speech calls and `VoiceService.Brain` between P-1 and P-7, and the TLS-pinned
-  tunnel and audio stream a node opens from P-4 to P-1. ConnectRPC over HTTPS carries `ClientService` between a client
-  and P-1. There is no message broker. Parts of one process call each other through ports.
+  output of a package between P-1 and P-6, speech calls and `VoiceService.Brain` between P-1 and P-7, the loopback
+  reverse tunnel from P-8 to P-1, and the TLS-pinned tunnel and audio stream a node opens from P-4 to P-1. ConnectRPC
+  over HTTPS carries `ClientService` between a client and P-1. There is no message broker. Parts of one process call
+  each other through ports.
 - **A-6** All state is in Postgres. The journal, the table `events`, is the single source of truth of the
   conversation: rows are appended, never changed, never deleted. Every other view of the conversation is derived
-  from it. After a restart a process reads its state from Postgres; there is no reconciliation step. The one
+  from it; operational telemetry spans and per-call usage rows live in bounded TTL-pruned tables (`telemetry_spans`,
+  `telemetry_usage`). After a restart a process reads its state from Postgres; there is no reconciliation step. The one
   exception is a vendor's runtime: its own files and its sign-in are its own and lie in its volume,
   as do the files of the packages P-6 runs, the cached TLS certificates of `certmagic`, and the speech model weights
   of P-7.
@@ -234,7 +286,7 @@ flowchart TB
 - **A-10** All configuration comes from one `.env` file; `deploy/.env.example` lists every variable. Duq keeps its
   own keys itself: every key it presents to the outside (a channel's credential, a provider's key) and the hash of a
   node's key are sealed in the table `secrets`, behind the port `secrets`; `.env` holds the key that seals it, the
-  database password and the key of the server's node. Who the owner is is kept in the database: no variable names a
+  database password and the key of the server's nest daemon. Who the owner is is kept in the database: no variable names a
   person.
 - **A-11** The core talks to a model runtime only through the engine port, which is independent of any runtime and
   shaped for an engine that keeps no session: every call carries the whole context. A runtime's own session is a
@@ -243,7 +295,7 @@ flowchart TB
   configuration change. Engines: the Antigravity CLI and Claude, driven through the Claude Code CLI, by subscription;
   the native engine, by API, is the target. The vendor's built-in tools, system text, compaction and tool search are
   switched off.
-- **A-12** P-4 runs as a host service with root rights, never inside a container. Every tool call from every engine
+- **A-12** P-4 and P-8 run as host services outside containers. Every tool call from every engine
   (including runtime adapters serving tools over the loopback MCP bridge `internal/engine/mcpbridge` built on
   `github.com/modelcontextprotocol/go-sdk`) passes through `internal/approval`, which wraps a `tools.Source` and
   returns a `tools.Source`; a tool marked with consequences runs only after the owner's explicit confirmation
@@ -262,7 +314,7 @@ flowchart TB
   the Postgres and Docker Compose they need, once.
 - **A-15** Go is the language of the core and node, alongside the Mini App (`web/`) and the built-in speech service (`voice/`), all built and tested in this repository.
 - **A-16** Every message on a gRPC stream is a Protobuf message declared under `proto/` in a versioned package, but
-  the frames of the tunnel of the nodes, which are the library's (`grpctunnel.v1`). A change that breaks a published
+  the frames of the tunnel of the nodes and nest, which are the library's (`grpctunnel.v1`). A change that breaks a published
   message fails the pipeline.
 - **A-17** Outward there are two protocols and no other, the two protocols of a connector: MCP for a tool that acts
   at once (and resource updates via `subscriptions/listen`), A2A for a task handed to a system with its own agents,
@@ -287,7 +339,7 @@ flowchart TB
   is; the application resolves the sender of every inbound message through the `identity` port before the message is appended to
   the journal.
 - **A-24** Duq is one whole: the brain, its keys and its doors are one process. Everything that talks to people is
-  an adapter of the port `channel` (including `internal/channel/node` for paired voice nodes), everything that acts on a machine is a node behind the port `nodes`, every key is
+  an adapter of the port `channel` (including `internal/channel/node` for paired voice nodes), everything that acts on a machine is behind the `nest` or `nodes` ports, every key is
   behind the port `secrets`; adding a channel, a node or a key adds an adapter or a row, never a process.
 - **A-25** Real-time audio pacing, VAD, Smart Turn, and speech ONNX models stay in P-7 (`duq-voice`); P-1 keeps the
   single-turn Postgres ledger (`events`), `VoiceService.Brain` client (`internal/voice/brain`), paired node registry (`nodes`), and owner approval gate (`A-12`).
@@ -300,11 +352,13 @@ flowchart TB
 
 | Concern | Choice |
 |---|---|
-| Language | Go (core, node), TypeScript + Preact (Mini App in `web/`), Python + ONNX Runtime (speech service in `voice/`) |
+| Language | Go (core, node, nest), TypeScript + Preact (Mini App in `web/`), Python + ONNX Runtime (speech service in `voice/`) |
+| Browser & Desktop UI | [`github.com/duq-ecosystem/cua`](https://github.com/duq-ecosystem/cua) (`CGO_ENABLED=0` CDP + Manifest V3 Chrome tab-group bridge, Linux `AT-SPI2`/X11/Wayland, Windows `IUIAutomation`) |
+| Engine Runtimes | [`github.com/duq-ecosystem/engine`](https://github.com/duq-ecosystem/engine) (Antigravity ACP, Claude Code `stream-json`, Native OpenAI SSE) |
 | Database | Postgres 18 |
 | Messages | Protobuf, checked by Buf (gRPC and ConnectRPC) |
 | Specs | OpenSpec, schema `spec-driven` |
-| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `vitest` (`web/`), `pytest` (`voice/`), `openspec validate --strict`, `gitleaks`, SonarQube Cloud |
+| Checks | `golangci-lint` (includes `gofmt` and `go vet`), `buf lint` and `buf breaking`, `govulncheck`, `go test -race`, `vitest` (`web/`), `pytest` (`voice/`), diff & nightly mutation testing (`gremlins`, `Stryker`, `mutmut`), `openspec validate --strict`, `gitleaks`, SonarQube Cloud |
 | CI | GitHub Actions (strict three-minute immediate cutoff) |
 
 ## Open questions

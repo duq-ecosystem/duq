@@ -32,10 +32,10 @@ a pull request for a capability that is not on the map.
 ## Pull requests
 
 A pull request belongs to one OpenSpec change and contains its artifacts together with the code. It is short:
-one change the user observes, which its merge puts on production as a version of its own. Before you open it,
+one change the user observes, which its merge puts on production at once as an edge deployment. Before you open it,
 run every command of the section Commands of `AGENTS.md` and make sure each one passes: build, linters, Buf, the
 vulnerability and secret scans, all tests and the OpenSpec validation. The pipeline runs the same checks on every
-pull request.
+pull request within a strict three-minute cutoff.
 
 ## Releases
 
@@ -45,11 +45,12 @@ of a commit message, the types, the part of the version each raises and the note
 body are in the section "Commit messages" of `AGENTS.md`, the one place of that rule; the pipeline refuses a pull
 request with a commit that does not follow it.
 
-A push to `master` is a version of its own when it holds a released commit: the pipeline raises the last tag, takes
-the bodies of the commits since it as the notes, publishes the GitHub release and deploys. The repository holds none
-of it: `internal/version/VERSION` is `0.0.0.0`, and the pipeline writes the real one into the build. Duq tells its
-owner the notes when it comes up on the version. `major` rises only on the project owner's word, by a pull request
-that writes the version and its notes itself.
+Every push to `master` builds and deploys an edge image immediately, while triggering the `release` workflow on `master`
+aggregates all released commits since the last tag, raises the version by the highest commit type among them, takes
+their commit bodies as the release notes, publishes the versioned GitHub release and `:latest` image, and deploys it.
+The repository holds none of it: `internal/version/VERSION` is `0.0.0.0`, and the pipeline writes the real one into the
+build. Duq tells its owner the notes when it comes up on the version. `major` rises only on the project owner's word, by
+a pull request that writes the version and its notes itself.
 
 ## Rules contributors most often trip on
 
