@@ -107,12 +107,14 @@ func (m *memNodes) ClaimInvite(_ context.Context, hash string, now time.Time) (n
 }
 
 type fakeControl struct {
-	upgraded     []string
-	disconnected []string
+	upgraded      []string
+	upgradeReqIDs []string
+	disconnected  []string
 }
 
-func (f *fakeControl) Upgrade(_ context.Context, name nodes.Name, _ string) error {
+func (f *fakeControl) Upgrade(_ context.Context, name nodes.Name, reqID string) error {
 	f.upgraded = append(f.upgraded, name.String())
+	f.upgradeReqIDs = append(f.upgradeReqIDs, reqID)
 	return nil
 }
 

@@ -63,7 +63,7 @@ func Bash(n nest.Nest) (tools.Tool, error) {
 			if err != nil {
 				return failResult(err.Error())
 			}
-			return tools.Result{Content: formatOutput(res)}, nil
+			return tools.Result{Content: formatOutput(res), IsError: res.ExitCode != 0}, nil
 		},
 	}, nil
 }

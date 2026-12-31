@@ -80,4 +80,44 @@ func TestPipelineBuiltInBashToolRunsOnConnectedNestWithoutApprovalAndReportsDisc
 	if len(executed) != 1 || executed[0].Command != "uptime" || executed[0].Workdir != "/opt/duq" || executed[0].TimeoutSeconds != 30 || !executed[0].Background {
 		t.Fatalf("Executed() = %+v", executed)
 	}
+
+	// Non-zero and signal/interrupted (-1) exit codes return IsError: true while keeping formatted output and unique request IDs.
+	for _, tc := range []struct {
+		name     string
+		cmd      string
+		exitCode int32
+		wantCode string
+	}{
+		{name: "nonzero", cmd: `{"command":"exit 2"}`, exitCode: 2, wantCode: "exit_code=2"},
+		{name: "signal", cmd: `{"command":"kill -TERM $$"}`, exitCode: -1, wantCode: "exit_code=-1"},
+	} {
+		mem.Connect(nesttest.Peer{
+			Version:    "rev-1",
+			ExecResult: nest.ExecResult{ExitCode: tc.exitCode, Stdout: "partial\n", Stderr: "boom\n"},
+		})
+		failRes, callErr := gated.Call(t.Context(), json.RawMessage(tc.cmd))
+		if callErr != nil || !failRes.IsError {
+			t.Fatalf("%s Call() = (%+v, %v), want IsError=true", tc.name, failRes, callErr)
+		}
+		for _, sub := range []string{tc.wantCode, "stdout:\npartial", "stderr:\nboom"} {
+			if !strings.Contains(failRes.Content, sub) {
+				t.Fatalf("%s Call() content %q missing %q", tc.name, failRes.Content, sub)
+			}
+		}
+	}
+
+	executed = mem.Executed()
+	if len(executed) != 3 {
+		t.Fatalf("len(Executed()) = %d, want 3", len(executed))
+	}
+	seenIDs := make(map[string]bool, len(executed))
+	for i, req := range executed {
+		if !strings.HasPrefix(req.RequestID, "bash:") || len(req.RequestID) <= len("bash:") {
+			t.Fatalf("Executed()[%d].RequestID = %q, want non-empty bash: suffix", i, req.RequestID)
+		}
+		if seenIDs[req.RequestID] {
+			t.Fatalf("duplicate RequestID %q in %+v", req.RequestID, executed)
+		}
+		seenIDs[req.RequestID] = true
+	}
 }
