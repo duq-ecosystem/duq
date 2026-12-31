@@ -158,15 +158,6 @@ class TurnDetector(Protocol):
     def is_complete(self, pcm: bytes) -> bool: ...
 
 
-@runtime_checkable
-class SpeechDenoiser(Protocol):
-    """20 ms streaming neural speech enhancement interface."""
-
-    def denoise_frame(self, pcm_frame: bytes) -> bytes: ...
-
-    def reset(self) -> None: ...
-
-
 def split_clauses(text: str, min_chars: int = 12) -> list[str]:
     """Split text into speakable clauses at punctuation once length >= min_chars."""
     stripped = text.strip()
@@ -519,48 +510,6 @@ def pcm_rms(pcm: bytes) -> float:
         return 0.0
     samples = np.frombuffer(pcm[:n], dtype=np.int16).astype(np.float32)
     return float(np.sqrt(np.mean(samples * samples)))
-
-
-class GtcrnDenoiser:
-    """Streaming GTCRN neural speech denoiser over sherpa-onnx (20 ms frame-aligned)."""
-
-    _PRIME_BYTES: int = 448 * 2
-    _DITHER_LSB: float = 1.5
-
-    def __init__(self, model_path: Path) -> None:
-        import sherpa_onnx
-
-        cfg = sherpa_onnx.OnlineSpeechDenoiserConfig(
-            model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
-                gtcrn=sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(model=str(model_path)),
-                num_threads=1,
-            )
-        )
-        self._denoiser = sherpa_onnx.OnlineSpeechDenoiser(cfg)
-        self._fifo = bytearray(self._PRIME_BYTES)
-        self._rng = np.random.default_rng(0x44555156)
-
-    def denoise_frame(self, pcm_frame: bytes) -> bytes:
-        padded = pcm_frame.ljust(FRAME_BYTES, b"\x00")[:FRAME_BYTES]
-        samples = np.frombuffer(padded, dtype=np.int16).astype(np.float32) / 32768.0
-        denoised = self._denoiser(samples, SAMPLE_RATE)
-        out_arr = np.asarray(denoised.samples, dtype=np.float32)
-        if out_arr.size:
-            tpdf = (
-                self._rng.random(out_arr.size, dtype=np.float32)
-                - self._rng.random(out_arr.size, dtype=np.float32)
-            ) * self._DITHER_LSB
-            out_i16 = np.clip(np.round(out_arr * 32768.0 + tpdf), -32768.0, 32767.0).astype(
-                np.int16
-            )
-            self._fifo.extend(out_i16.tobytes())
-        frame = bytes(self._fifo[:FRAME_BYTES])
-        del self._fifo[:FRAME_BYTES]
-        return frame
-
-    def reset(self) -> None:
-        self._denoiser.reset()
-        self._fifo = bytearray(self._PRIME_BYTES)
 
 
 class SileroVad:

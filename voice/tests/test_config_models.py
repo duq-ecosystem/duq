@@ -141,19 +141,30 @@ def test_all_models_present_and_healthcheck(tmp_path: Path) -> None:
 
     runtime = _LazySpeechRuntime(tmp_path, manifest)
     with pytest.raises(RuntimeError, match="not loaded"):
-        runtime.create_denoiser()
+        runtime.create_vad()
+    with pytest.raises(RuntimeError, match="not loaded"):
+        runtime.create_turn_detector()
     seen_paths: list[Path] = []
-    runtime._paths = ModelPaths({"gtcrn_denoiser": tmp_path / "gtcrn_simple.onnx"})
+    runtime._paths = ModelPaths(
+        {
+            "silero_vad": tmp_path / "silero_vad.onnx",
+            "smart_turn": tmp_path / "smart-turn.onnx",
+        }
+    )
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("duq_voice.speech.GtcrnDenoiser", lambda p: seen_paths.append(p) or "ok")
-        assert runtime.create_denoiser() == "ok"
-    assert seen_paths == [tmp_path / "gtcrn_simple.onnx"]
+        mp.setattr("duq_voice.speech.SileroVad", lambda p: seen_paths.append(p) or "vad-ok")
+        mp.setattr(
+            "duq_voice.speech.SmartTurnDetector", lambda p: seen_paths.append(p) or "turn-ok"
+        )
+        assert runtime.create_vad() == "vad-ok"
+        assert runtime.create_turn_detector() == "turn-ok"
+    assert seen_paths == [tmp_path / "silero_vad.onnx", tmp_path / "smart-turn.onnx"]
 
 
 def test_ensure_models_downloads_with_debian_ca_fallback(monkeypatch, tmp_path: Path) -> None:
     import io
 
-    payload = b"gtcrn-weights-payload"
+    payload = b"vad-weights-payload"
     digest = hashlib.sha256(payload).hexdigest()
     fake_ca = tmp_path / "ca-bundle.crt"
     fake_ca.write_text("dummy")
@@ -184,9 +195,9 @@ def test_ensure_models_downloads_with_debian_ca_fallback(monkeypatch, tmp_path: 
             {
                 "version": 1,
                 "models": {
-                    "gtcrn_denoiser": {
-                        "filename": "gtcrn_simple.onnx",
-                        "url": "https://example.com/gtcrn_simple.onnx",
+                    "silero_vad": {
+                        "filename": "silero_vad.onnx",
+                        "url": "https://example.com/silero_vad.onnx",
                         "sha256": digest,
                     }
                 },
@@ -194,8 +205,8 @@ def test_ensure_models_downloads_with_debian_ca_fallback(monkeypatch, tmp_path: 
         )
     )
     paths = ensure_models(models_dir, manifest)
-    assert paths.get("gtcrn_denoiser").read_bytes() == payload
-    assert captured_urls == [("https://example.com/gtcrn_simple.onnx", "fake-ctx")]
+    assert paths.get("silero_vad").read_bytes() == payload
+    assert captured_urls == [("https://example.com/silero_vad.onnx", "fake-ctx")]
 
 
 def test_models_manifest_includes_speaker_embedding_and_lazy_runtime(tmp_path: Path) -> None:

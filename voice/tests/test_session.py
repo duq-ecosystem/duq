@@ -741,14 +741,17 @@ async def test_echo_filter_and_utterance_boundaries() -> None:
     )
     assert listening_at_50 == 2
 
-    # Trigger _finalize_utterance via 2200 ms silence (110 silence frames)
+    # Trigger _finalize_utterance via 1600 ms silence (80 silence frames)
     vad.default_speech = False
-    for i in range(110):
+    sil_sent = 0
+    for i in range(90):
+        sil_sent += 1
         await session.on_audio_up(
             voice_pb2.AudioUp(node="laptop", epoch=1, seq=100 + i, opus_frame=speech_frame)
         )
         if not session._utt_active:
             break
+    assert sil_sent == 80
     await asyncio.wait_for(first_turn_started.wait(), timeout=1.0)
     assert utterances == ["вторая реплика"]
 
@@ -1024,7 +1027,8 @@ async def test_play_text_prebuffer_burst_and_monotonic_pacing() -> None:
     assert abs(sleep_calls[1] - 0.015) < 1e-6
 
 
-async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(caplog) -> None:
+# Pipeline: Raw PCM foreground gate preserves speech onset and commits turn over background audio
+async def test_raw_pcm_foreground_gate_and_background_turn_commit(caplog) -> None:
     import logging
 
     caplog.set_level(logging.INFO, logger="duq_voice")
@@ -1032,7 +1036,6 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     rec = FakeRecognizer(
         responses=[
             "тихий голос телефона",
-            "да",
             "сколько времени",
             "Oh.",
             "стой хватит",
@@ -1052,20 +1055,6 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
     turn = FakeTurnDetector(complete=True)
     utterances: list[str] = []
 
-    class _AttenuatingDenoiser:
-        def __init__(self) -> None:
-            self.calls = 0
-            self.resets = 0
-
-        def denoise_frame(self, pcm_frame: bytes) -> bytes:
-            self.calls += 1
-            return pcm_frame
-
-        def reset(self) -> None:
-            self.resets += 1
-
-    denoiser = _AttenuatingDenoiser()
-
     async def on_utt(text: str) -> None:
         utterances.append(text)
 
@@ -1076,7 +1065,6 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         synthesizer=syn,
         vad=vad,
         turn_detector=turn,
-        denoiser=denoiser,
         on_user_utterance=on_utt,
         emit_fn=down.append,
         sleep_fn=clock.sleep,
@@ -1090,114 +1078,93 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         neg = (-amp).to_bytes(2, "little", signed=True) * 16
         return (half + neg) * (10 * frames)
 
-    # 1. Real phone VOICE_COMMUNICATION (~220 RMS): 6 onset lag frames (vad=False) must NOT
-    # self-poison _noise_rms, and the utterance commits cleanly.
-    phone_frames = pcm_to_opus_frames(
-        _square_pcm(20, 10) + _square_pcm(220, 6) + _square_pcm(220, 12) + _square_pcm(20, 40)
+    # 1. Sub-threshold ambient noise (< speech_min_rms=90.0) across >250 frames opens ZERO
+    # utterances even when VAD flags True, then 25-frame (500 ms) preroll is preserved on onset!
+    ambient_and_phone = pcm_to_opus_frames(
+        _square_pcm(40, 260) + _square_pcm(220, 12) + _square_pcm(20, 40)
     )
     p_idx = 0
-    for _ in range(16):
+    for i in range(260):
+        vad.default_speech = i >= 200
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=p_idx + 1, opus_frame=phone_frames[p_idx])
+            voice_pb2.AudioUp(
+                node="phone", epoch=1, seq=p_idx + 1, opus_frame=ambient_and_phone[p_idx]
+            )
         )
         p_idx += 1
-    assert session._noise_rms < 90.0
+    assert session._utt_active is False
+    assert len(session._utt_preroll) == 25
+    assert "audio_window" in caplog.text
+
+    # Speech onset at ~220 RMS (>= 90.0) prepends full 25-frame (500 ms) preroll immediately!
     vad.default_speech = True
     for _ in range(12):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=p_idx + 1, opus_frame=phone_frames[p_idx])
+            voice_pb2.AudioUp(
+                node="phone", epoch=1, seq=p_idx + 1, opus_frame=ambient_and_phone[p_idx]
+            )
         )
         p_idx += 1
     assert session._utt_active is True
+    assert len(session._utt_preroll) == 0
+    assert session._utt_speech_bytes == (25 + 12) * 640
+    assert session._utt_peak_rms >= session._utt_ema_rms > 90.0
+
     vad.default_speech = False
     for _ in range(40):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=p_idx + 1, opus_frame=phone_frames[p_idx])
+            voice_pb2.AudioUp(
+                node="phone", epoch=1, seq=p_idx + 1, opus_frame=ambient_and_phone[p_idx]
+            )
         )
         p_idx += 1
         await clock.advance(20)
     await asyncio.sleep(0.01)
     assert session._utt_active is False
     assert utterances == ["тихий голос телефона"]
+    # stt_utt trimmed 35 trailing silence frames down to 10 frames (200 ms consonant tail):
+    assert len(rec.calls[0]) == (25 + 12 + 10) * 640
 
-    # 2. Short 1-word reply ("да") whose vowel peak (~180 RMS) occurred in the 100 ms preroll
-    # before VAD flipped True on a trailing 45 RMS syllable decay still triggers onset.
-    short_word_frames = pcm_to_opus_frames(
-        _square_pcm(180, 3) + _square_pcm(45, 4) + _square_pcm(20, 40)
-    )
-    vad.default_speech = False
-    for i in range(3):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
-        )
-    vad.default_speech = True
-    for i in range(3, 7):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
-        )
-    assert session._utt_active is True
-    vad.default_speech = False
-    for i in range(7, 47):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=90 + i, opus_frame=short_word_frames[i])
-        )
-        await clock.advance(20)
-    await asyncio.sleep(0.01)
-    assert session._utt_active is False
-    assert utterances == ["тихий голос телефона", "да"]
-
-    # 3. Continuous background music (140 warmup frames @ 500 RMS) + music with vocals (vad=True):
-    # opens ZERO utterances and crosses 250-frame diagnostic window cleanly.
-    listen_frames = pcm_to_opus_frames(
-        _square_pcm(500, 140)
-        + _square_pcm(500, 60)
-        + _square_pcm(1800, 8)
-        + _square_pcm(350, 3)
-        + _square_pcm(1800, 8)
-        + _square_pcm(500, 46)
+    # 2. Near-field speech (~1800 RMS) over quieter background (~350 RMS < 0.25 * _utt_peak_rms)
+    # commits promptly via SmartTurnDetector despite vad=True continuing on background audio!
+    rec.calls.clear()
+    bg_mix_frames = pcm_to_opus_frames(
+        _square_pcm(1800, 16)
+        + _square_pcm(350, 36)
+        + _square_pcm(80, 15)
+        + _square_pcm(1800, 18)
+        + _square_pcm(1800, 18)
     )
     idx = 0
-    for _ in range(140):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
-        )
-        idx += 1
     vad.default_speech = True
-    for _ in range(60):
+    for _ in range(16):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
-        )
-        idx += 1
-        await clock.advance(20)
-    assert session._utt_active is False
-    assert utterances == ["тихий голос телефона", "да"]
-    assert 420.0 < session._noise_rms < 550.0
-
-    # 4. User speaks near-field (1800 RMS) over playing music, then stops while music continues.
-    for _ in range(19):
-        await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
+            voice_pb2.AudioUp(node="phone", epoch=1, seq=400 + idx, opus_frame=bg_mix_frames[idx])
         )
         idx += 1
     assert session._utt_active is True
-    for i in range(46):
-        vad.default_speech = i % 4 != 1
+    peak_during_fg = session._utt_peak_rms
+    assert peak_during_fg > 1500.0
+    for _ in range(36):
         await session.on_audio_up(
-            voice_pb2.AudioUp(node="phone", epoch=1, seq=idx + 1, opus_frame=listen_frames[idx])
+            voice_pb2.AudioUp(node="phone", epoch=1, seq=400 + idx, opus_frame=bg_mix_frames[idx])
         )
         idx += 1
         await clock.advance(20)
+        if not session._utt_active:
+            break
     await asyncio.sleep(0.01)
     assert session._utt_active is False
-    assert utterances == ["тихий голос телефона", "да", "сколько времени"]
+    assert (
+        idx == 17 + 35
+    )  # 1 Opus lookahead decay frame + 35 frames (700 ms) of quieter background!
+    assert utterances == ["тихий голос телефона", "сколько времени"]
+    assert len(rec.calls[0]) == (5 + 17 + 10) * 640
 
-    # 5. During assistant playback over music:
-    # (a) music swells at 600 RMS (< noise_rms * 2.0) -> ZERO CONTROL_HOLD/CLEAR;
+    # 3. During assistant playback:
+    # (a) sub-threshold background audio at ~80 RMS (< barge_in_min_rms=180.0) -> ZERO HOLD/CLEAR;
     # (b) breath/thump filler "Oh." at 1800 RMS -> holds then resumes (CONTROL_RESUME, no CLEAR);
     # (c) real user barge-in "стой хватит" at 1800 RMS -> interrupts cleanly (CONTROL_CLEAR)!
-    barge_frames = pcm_to_opus_frames(
-        _square_pcm(600, 15) + _square_pcm(1800, 18) + _square_pcm(1800, 18)
-    )
     vad.default_speech = True
     play_task = asyncio.create_task(
         session.play_text("Сейчас ровно восемь часов вечера, Денис.", down.append)
@@ -1208,18 +1175,17 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
         await asyncio.sleep(0.001)
     assert session._playing is True
 
-    b_idx = 0
     for _ in range(15):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="phone",
                 epoch=1,
-                seq=500 + b_idx,
+                seq=400 + idx,
                 ack_down_seq=session.sent_seq,
-                opus_frame=barge_frames[b_idx],
+                opus_frame=bg_mix_frames[idx],
             )
         )
-        b_idx += 1
+        idx += 1
         await clock.advance(20)
     assert not any(e.control in (voice_pb2.CONTROL_HOLD, voice_pb2.CONTROL_CLEAR) for e in down)
 
@@ -1229,38 +1195,41 @@ async def test_pipeline_denoiser_and_snr_gate_reject_music_and_commit_speech(cap
             voice_pb2.AudioUp(
                 node="phone",
                 epoch=1,
-                seq=500 + b_idx,
+                seq=400 + idx,
                 ack_down_seq=session.sent_seq,
-                opus_frame=barge_frames[b_idx],
+                opus_frame=bg_mix_frames[idx],
             )
         )
-        b_idx += 1
+        idx += 1
         await clock.advance(20)
     assert session._playing is True
     assert any(e.control == voice_pb2.CONTROL_RESUME for e in down)
     assert not any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
 
-    # Real user barge-in "стой хватит" -> CLEAR!
+    # Real user barge-in "стой хватит" -> CLEAR and seeds _utt_ema_rms / _utt_peak_rms!
     for _ in range(18):
         await session.on_audio_up(
             voice_pb2.AudioUp(
                 node="phone",
                 epoch=1,
-                seq=500 + b_idx,
+                seq=400 + idx,
                 ack_down_seq=session.sent_seq,
-                opus_frame=barge_frames[b_idx],
+                opus_frame=bg_mix_frames[idx],
             )
         )
-        b_idx += 1
+        idx += 1
         await clock.advance(20)
     await play_task
     assert session.last_interrupted is True
     assert any(e.control == voice_pb2.CONTROL_CLEAR for e in down)
+    assert session._utt_peak_rms > 1000.0
+    assert session._utt_ema_rms == session._utt_peak_rms
 
     session.reset_utterance()
-    assert denoiser.resets == 1
     assert vad.resets == 1
-    assert len(session._utt_preroll_rms) == 0
+    assert session._utt_peak_rms == 0.0
+    assert session._utt_ema_rms == 0.0
+    assert len(session._utt_preroll) == 0
 
 
 # Pipeline: Barge-in latches played_text before advancing ack_down_seq
@@ -1407,23 +1376,14 @@ async def test_session_speaker_verification_gates_foreign_and_accepts_owner() ->
     assert len(rec.calls) == 3
 
 
-# Pipeline: Voiced raw speaker check trims silence and emits mismatch status
-async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatch_status() -> None:
-    class _CrossMicDenoiser:
-        def denoise_frame(self, pcm_s16le: bytes) -> bytes:
-            # Shifts denoised samples negative to simulate spectral resynthesis shift.
-            return b"\xf0\xff" * (len(pcm_s16le) // 2)
-
-        def reset(self) -> None:
-            pass
-
-    class _CrossMicVerifier:
+# Pipeline: Speaker check trims trailing silence and emits mismatch status
+async def test_pipeline_speaker_check_trims_trailing_silence_and_emits_mismatch_status() -> None:
+    class _Verifier:
         def __init__(self) -> None:
             self.calls: list[bytes] = []
 
         def verify(self, pcm_s16le: bytes) -> tuple[bool, float]:
             self.calls.append(pcm_s16le)
-            # Raw voiced owner frames start with +2048 (0x00, 0x08); denoised are negative.
             if pcm_s16le.startswith(b"\x00\x08") and b"\x00\x00" * 320 not in pcm_s16le:
                 return True, 0.34
             return False, 0.11
@@ -1439,8 +1399,7 @@ async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatc
     syn = FakeSynthesizer()
     vad = _ThresholdVad()
     turn = FakeTurnDetector(complete=True)
-    denoiser = _CrossMicDenoiser()
-    verifier = _CrossMicVerifier()
+    verifier = _Verifier()
     utterances: list[str] = []
     enrolled_clips: list[bytes] = []
     down_events: list[voice_pb2.AudioDown] = []
@@ -1454,7 +1413,6 @@ async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatc
         synthesizer=syn,
         vad=vad,
         turn_detector=turn,
-        denoiser=denoiser,
         verify_speaker=verifier.verify,
         on_utterance_pcm=enrolled_clips.append,
         on_user_utterance=on_utt,
@@ -1479,9 +1437,11 @@ async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatc
     assert utterances == ["открой браузер"]
     assert len(enrolled_clips) == 1
     assert enrolled_clips[0] == (b"\x00\x08" * 320) * 30
+    assert verifier.calls == [(b"\x00\x08" * 320) * 30]
+    assert len(rec.calls[0]) == 40 * 640  # 30 speech frames + 10-frame (200 ms) consonant tail
     assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_THINKING
 
-    # 2. Foreign speaker fails raw & denoised verification; HUD shows mismatch status.
+    # 2. Foreign speaker fails verification; HUD shows mismatch status.
     verifier.calls.clear()
     vad._silent = False
     raw_frame_box[0] = b"\x00\x02" * 320
@@ -1493,37 +1453,21 @@ async def test_pipeline_voiced_raw_speaker_check_trims_silence_and_emits_mismatc
         await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"opus"))
 
     assert utterances == ["открой браузер"]
-    assert len(verifier.calls) == 2
+    assert len(verifier.calls) == 1
     assert down_events[-1].hud.phase == voice_pb2.HUD_PHASE_IDLE
     assert down_events[-1].hud.status_text == "Voice filtered (speaker mismatch)"
 
-    # 3. Exact 16000-byte candidate boundaries, denoised fallback, and utt fallback.
-    raw_16k = b"\x00\x02" * 8000
-    den_16k_match = b"\x00\x08" * 8000
-    utt_18k = b"\x00\x08" * 9000
-    verifier.calls.clear()
-    assert session._verify_utterance_candidates(utt_18k, raw_16k, den_16k_match) == (True, 0.34)
-    assert verifier.calls == [raw_16k, den_16k_match]
-
-    verifier.calls.clear()
-    assert session._verify_utterance_candidates(utt_18k, raw_16k, raw_16k) == (False, 0.11)
-    assert verifier.calls == [raw_16k]
-
-    verifier.calls.clear()
-    assert session._verify_utterance_candidates(utt_18k, raw_16k[:-2], den_16k_match[:-2]) == (
-        True,
-        0.34,
-    )
-    assert verifier.calls == [utt_18k]
-
-    # Exact 16000-byte _utt_voiced_raw_pcm is preferred over _utt_pcm for enrollment callback.
+    # 3. Exact 16000-byte verify_utt boundary for enrollment & speaker verification.
     enrolled_clips.clear()
+    verifier.calls.clear()
+    exact_16k = b"\x00\x08" * 8000
     session._utt_active = True
-    session._utt_pcm = bytearray(b"\x01\x00" * 8000)
-    session._utt_voiced_raw_pcm = bytearray(den_16k_match)
+    session._utt_pcm = bytearray(exact_16k + b"\x00\x00" * 3200)
+    session._utt_speech_bytes = len(exact_16k)
     await session._finalize_utterance()
     await asyncio.sleep(0)
-    assert enrolled_clips == [den_16k_match]
+    assert enrolled_clips == [exact_16k]
+    assert verifier.calls == [exact_16k]
 
 
 async def test_session_on_speaker_rejected_callback_suppresses_or_forwards_hud() -> None:
@@ -1975,17 +1919,16 @@ async def test_finalize_utterance_trims_trailing_silence_and_skips_short_speech(
         now_ms_fn=clock.now_ms,
     )
 
-    # 1. Trailing silence is trimmed at _utt_speech_bytes before passing to verifier
+    # 1. Trailing silence is trimmed at _utt_speech_bytes for verifier; STT keeps 200ms (6400B) tail
     speech_20k = b"\x10\x00" * 10000
     silence_20k = b"\x00\x00" * 10000
     session._utt_active = True
     session._utt_pcm = bytearray(speech_20k + silence_20k)
     session._utt_speech_bytes = len(speech_20k)
-    session._utt_voiced_raw_pcm = bytearray()
-    session._utt_voiced_pcm = bytearray()
     await session._finalize_utterance()
     assert verify_calls == [speech_20k]
-    assert len(rec.calls) == 1
+    assert rec.calls == [speech_20k + silence_20k[:6400]]
+    assert session._utt_speech_bytes == 0
 
     # 2. Short speech (< 16000 bytes) skips speaker verification even when trailing silence >= 17600
     verify_calls.clear()
@@ -1994,62 +1937,92 @@ async def test_finalize_utterance_trims_trailing_silence_and_skips_short_speech(
     session._utt_active = True
     session._utt_pcm = bytearray(speech_8k + silence_20k)
     session._utt_speech_bytes = len(speech_8k)
-    session._utt_voiced_raw_pcm = bytearray(speech_8k)
-    session._utt_voiced_pcm = bytearray(speech_8k)
     await session._finalize_utterance()
     assert verify_calls == []
-    assert len(rec.calls) == 1
+    assert rec.calls == [speech_8k + silence_20k[:6400]]
 
 
-async def test_finalize_utterance_falls_back_to_voiced_raw_on_empty_stt() -> None:
+async def test_foreground_ema_peak_tracking_and_max_silence_over_background() -> None:
     clock = FakeClock()
-    rec = FakeRecognizer(responses=["", "привет"])
+    rec = FakeRecognizer(default_text="проверка пика")
     syn = FakeSynthesizer()
-    vad = FakeVad()
-    turn = FakeTurnDetector(complete=True)
-    delivered: list[str] = []
+    vad = FakeVad(default_speech=True)
+    turn = FakeTurnDetector(complete=False)
+    utterances: list[str] = []
 
-    async def on_utterance(text: str) -> str:
-        delivered.append(text)
-        return ""
+    async def on_utt(text: str) -> None:
+        utterances.append(text)
 
     session = BareVoiceSession(
-        node="desk",
+        node="laptop",
         recognizer=rec,
         synthesizer=syn,
         vad=vad,
         turn_detector=turn,
-        on_user_utterance=on_utterance,
+        on_user_utterance=on_utt,
         sleep_fn=clock.sleep,
         now_ms_fn=clock.now_ms,
+        speech_min_rms=100.0,
     )
+    frame_box = [b"\x00\x00" * 320]
+    session._opus_decoder.decode = lambda _f: frame_box[0]  # type: ignore[method-assign]
 
-    denoised_utt = b"\x01\x00" * 10000
-    raw_voiced = b"\x10\x00" * 10000
-    session._utt_active = True
-    session._utt_pcm = bytearray(denoised_utt)
-    session._utt_speech_bytes = len(denoised_utt)
-    session._utt_voiced_raw_pcm = bytearray(raw_voiced)
-    session._utt_voiced_pcm = bytearray(denoised_utt)
-    await session._finalize_utterance()
-    if session._reply_task is not None:
-        await session._reply_task
+    def _const_frame(val: int) -> bytes:
+        return val.to_bytes(2, "little", signed=True) * 320
 
-    assert rec.calls == [denoised_utt, raw_voiced]
-    assert delivered == ["привет"]
+    # Exact speech_min_rms boundary: 99 < 100 ignored, 100 >= 100 starts utterance!
+    frame_box[0] = _const_frame(99)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert session._utt_active is False
 
-    # No second transcribe_pcm call when denoised utt already returns non-empty text
+    frame_box[0] = _const_frame(100)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert session._utt_active is True
+    assert session._utt_ema_rms == 100.0
+    assert session._utt_peak_rms == 100.0
+
+    # Rising foreground speech updates EMA (0.75 * 100 + 0.25 * 2100 = 600) and peak:
+    frame_box[0] = _const_frame(2100)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert abs(session._utt_ema_rms - 600.0) < 1e-6
+    assert abs(session._utt_peak_rms - 600.0) < 1e-6
+
+    # Frame at exact 0.25 * _utt_peak_rms (150 >= 150) counts as foreground speech (resets silence)
+    frame_box[0] = _const_frame(149)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert session._utt_silence_ms == 20.0
+
+    frame_box[0] = _const_frame(150)
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert session._utt_silence_ms == 0.0
+    # Lower foreground frame lowers EMA (0.75 * 600 + 0.25 * 150 = 487.5), keeping peak (600)
+    assert abs(session._utt_ema_rms - 487.5) < 1e-6
+    assert abs(session._utt_peak_rms - 600.0) < 1e-6
+
+    # SmartTurnDetector returns False at 700 ms; _MAX_TURN_SILENCE_MS (1600 ms = 80 frames) commits!
+    frame_box[0] = _const_frame(140)
+    for _ in range(79):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    assert session._utt_active is True
+    await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    await asyncio.sleep(0)
+    assert session._utt_active is False
+    assert utterances == ["проверка пика"]
+
+    # Leading quieter background (>25 frames at 120 RMS) before loud foreground speech (30 frames at
+    # 2000 RMS) is trimmed to 25-frame (500 ms) preroll for STT and exact foreground for verifier!
+    verify_seen: list[bytes] = []
+    session._verify_speaker = lambda pcm: (verify_seen.append(pcm) is None, 0.9)
     rec.calls.clear()
-    rec.responses = ["ок"]
-    delivered.clear()
-    session._utt_active = True
-    session._utt_pcm = bytearray(denoised_utt)
-    session._utt_speech_bytes = len(denoised_utt)
-    session._utt_voiced_raw_pcm = bytearray(raw_voiced)
-    session._utt_voiced_pcm = bytearray(denoised_utt)
-    await session._finalize_utterance()
-    if session._reply_task is not None:
-        await session._reply_task
-
-    assert rec.calls == [denoised_utt]
-    assert delivered == ["ок"]
+    frame_box[0] = _const_frame(120)
+    for _ in range(40):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    frame_box[0] = _const_frame(2000)
+    for _ in range(30):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    frame_box[0] = _const_frame(120)
+    for _ in range(80):
+        await session.on_audio_up(voice_pb2.AudioUp(node="laptop", opus_frame=b"f"))
+    await asyncio.sleep(0)
+    assert verify_seen == [_const_frame(2000) * 30]
+    assert len(rec.calls[0]) == (25 + 30 + 10) * 640

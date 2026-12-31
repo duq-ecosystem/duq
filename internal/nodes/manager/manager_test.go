@@ -153,8 +153,8 @@ func TestPipelineNodeInviteScriptDoesNotBurnTokenOnGETAndClaimsOnceOnPOST(t *tes
 
 	for i := range 2 {
 		script, ok, err := mgr.Script(t.Context(), token)
-		if err != nil || !ok || !strings.Contains(script, token) {
-			t.Fatalf("GET Script #%d = (%v, %v), want valid script", i+1, ok, err)
+		if err != nil || !ok || !strings.Contains(script, token) || !strings.Contains(script, "analog_gain_control=false digital_gain_control=true") {
+			t.Fatalf("GET Script #%d = (%v, %v), want valid script with WebRTC digital gain", i+1, ok, err)
 		}
 	}
 

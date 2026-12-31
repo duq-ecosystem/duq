@@ -16,7 +16,6 @@ from duq_voice.speech import (
     SAMPLE_RATE,
     OggOpusWriter,
     Recognizer,
-    SpeechDenoiser,
     Synthesizer,
     TurnDetector,
     VadDetector,
@@ -47,7 +46,6 @@ class StreamHub:
         synthesizer: Synthesizer,
         vad_factory: Callable[[], VadDetector],
         turn_factory: Callable[[], TurnDetector],
-        denoiser_factory: Callable[[], SpeechDenoiser] | None = None,
         speaker_verifier: object | None = None,
         arbitration_ms: int = 150,
         rtt_margin_ms: int = 1200,
@@ -58,7 +56,6 @@ class StreamHub:
         self._synthesizer = synthesizer
         self._vad_factory = vad_factory
         self._turn_factory = turn_factory
-        self._denoiser_factory = denoiser_factory
         self._speaker_verifier = speaker_verifier
         self._rtt_margin_ms = rtt_margin_ms
         self._barge_in_min_rms = barge_in_min_rms
@@ -276,7 +273,6 @@ class StreamHub:
             synthesizer=self._synthesizer,
             vad=self._vad_factory(),
             turn_detector=self._turn_factory(),
-            denoiser=self._denoiser_factory() if self._denoiser_factory is not None else None,
             verify_speaker=self._verify_utterance if self._speaker_verifier is not None else None,
             on_speaker_rejected=on_speaker_rejected,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
