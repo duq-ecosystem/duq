@@ -3,7 +3,6 @@ package agent
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -229,47 +228,12 @@ func (tr *turns) answer(call context.Context, t *turn, req engine.Request, live 
 
 func (tr *turns) turnTools(t *turn, record func(approval.Pending)) tools.Provider {
 	if t.isOwnerTurn() {
-		return wrapCalls(tr.log, tr.ownerTurnTools(t, record))
+		return wrapCalls(tr.log, tr.tools(record))
 	}
 	safe := tr.safeNonOwnerTools()
 	return wrapCalls(tr.log, tools.ProviderFunc(func(context.Context) ([]tools.Tool, error) {
 		return slices.Clone(safe), nil
 	}))
-}
-
-func (tr *turns) ownerTurnTools(t *turn, record func(approval.Pending)) tools.Provider {
-	base := tr.tools(record)
-	if !t.isGroupChat() || tr.allowlist == nil {
-		return base
-	}
-	cfgTool, err := newConfigureThisChat(tr.allowlist, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle)
-	if err != nil {
-		return base
-	}
-	return extraToolProvider{base: base, extra: cfgTool}
-}
-
-type extraToolProvider struct {
-	base  tools.Provider
-	extra tools.Tool
-}
-
-func (p extraToolProvider) List(ctx context.Context) ([]tools.Tool, error) {
-	list, err := p.base.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(list, func(tl tools.Tool) bool { return tl.Name == p.extra.Name }) {
-		return list, nil
-	}
-	return append(slices.Clone(list), p.extra), nil
-}
-
-func (p extraToolProvider) Call(ctx context.Context, name string, args json.RawMessage) (tools.Result, error) {
-	if name == p.extra.Name {
-		return p.extra.Call(ctx, args)
-	}
-	return p.base.Call(ctx, name, args)
 }
 
 func (tr *turns) safeNonOwnerTools() []tools.Tool {
@@ -288,10 +252,18 @@ type turnPlace struct {
 	channel       string
 	address       string
 	parentAddress string
+	title         string
+	group         bool
 }
 
-func withTurnPlace(ctx context.Context, ch, addr, parent string) context.Context {
-	return context.WithValue(ctx, turnPlaceKey{}, turnPlace{channel: ch, address: addr, parentAddress: parent})
+func withTurnPlace(ctx context.Context, ch, addr, parent, title string, group bool) context.Context {
+	return context.WithValue(ctx, turnPlaceKey{}, turnPlace{
+		channel:       ch,
+		address:       addr,
+		parentAddress: parent,
+		title:         title,
+		group:         group,
+	})
 }
 
 func turnPlaceFromContext(ctx context.Context) (ch, addr, parent string) {
@@ -302,8 +274,16 @@ func turnPlaceFromContext(ctx context.Context) (ch, addr, parent string) {
 	return p.channel, p.address, p.parentAddress
 }
 
+func groupPlaceFromContext(ctx context.Context) (turnPlace, bool) {
+	p, ok := ctx.Value(turnPlaceKey{}).(turnPlace)
+	if !ok || !p.group {
+		return turnPlace{}, false
+	}
+	return p, true
+}
+
 func (tr *turns) bindReplySenders(call context.Context, t *turn, d *drafter) context.Context {
-	call = withTurnPlace(call, t.input.Channel, t.input.Address, t.input.ParentAddress)
+	call = withTurnPlace(call, t.input.Channel, t.input.Address, t.input.ParentAddress, t.input.ChatTitle, t.isGroupChat())
 	call = speech.WithReplyMode(call, func(modality string) {
 		if tr.replyModes == nil {
 			tr.replyModes = make(map[int64]string)

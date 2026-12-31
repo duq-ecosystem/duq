@@ -182,7 +182,7 @@ func TestPipelineCompiledAgentPersonaDocumentsObservationProtocolWithinMaxAgentB
 		"telemetry",
 		"[session: ...]",
 		"[unaddressed]",
-		"configure_this_chat",
+		"manage_chats",
 		marks.Silence,
 	} {
 		if !strings.Contains(protocol, want) {

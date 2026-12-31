@@ -268,7 +268,7 @@ func (t *turn) writeSource(b *strings.Builder, nodeLabel func(string) string) {
 	case t.input.Node != "" || t.input.Channel == "node":
 		b.WriteString(nodeChannelTag(t.input.Node, t.input.Address, t.input.Modality, nodeLabel))
 	case t.input.Modality == "voice":
-		if t.isOwnerSession() {
+		if t.isOwnerTurn() {
 			fmt.Fprintf(b, "[channel: %s, modality: voice, reply_modes: text,voice]\n", t.input.Channel)
 		} else {
 			fmt.Fprintf(b, "[channel: %s, modality: voice]\n", t.input.Channel)

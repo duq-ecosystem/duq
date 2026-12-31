@@ -78,7 +78,7 @@ type Parts struct {
 	// Commands are the commands of the core the agent runs; no two have one name.
 	Commands []command.Command
 	Channels []channel.Channel
-	// ChatTools are safe chat-local tools offered inside quarantined non-main sessions.
+	// ChatTools are safe chat-local tools offered on non-owner turns.
 	ChatTools []tools.Tool
 	// Speech is the optional speech port for voice message transcription and synthesis.
 	Speech speech.Speech
