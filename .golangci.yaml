@@ -830,6 +830,15 @@ linters:
             - golang.org/x/crypto/chacha20poly1305
             # Its tests also import:
             - github.com/duq-ecosystem/duq/internal/secrets/postgres$
+        identity-geocoder:
+          list-mode: strict
+          files:
+            - "**/internal/identity/geocoder/*.go"
+          allow:
+            - $gostd
+            - github.com/duq-ecosystem/duq/internal/identity$
+            # Its tests also import:
+            - github.com/duq-ecosystem/duq/internal/identity/geocoder$
         identity-postgres:
           list-mode: strict
           files:
@@ -1248,6 +1257,7 @@ linters:
             - github.com/duq-ecosystem/duq/internal/gen/duq/packages/v1$
             - github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1$
             - github.com/duq-ecosystem/duq/internal/identity$
+            - github.com/duq-ecosystem/duq/internal/identity/geocoder$
             - github.com/duq-ecosystem/duq/internal/identity/postgres$
             - github.com/duq-ecosystem/duq/internal/install$
             - github.com/duq-ecosystem/duq/internal/install/compose$
@@ -1466,6 +1476,7 @@ linters:
             - "!**/internal/environment/*.go"
             - "!**/internal/evals/*.go"
             - "!**/internal/identity/*.go"
+            - "!**/internal/identity/geocoder/*.go"
             - "!**/internal/identity/postgres/*.go"
             - "!**/internal/install/*.go"
             - "!**/internal/install/screen/*.go"
@@ -1622,6 +1633,9 @@ linters:
         only-credentials-store:
           files: ["!**/internal/credentials/store/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/credentials/store$, desc: *only}]
+        only-identity-geocoder:
+          files: ["!**/internal/identity/geocoder/*", "!**/cmd/duq/*", "!**/test/**"]
+          deny: [{pkg: github.com/duq-ecosystem/duq/internal/identity/geocoder$, desc: *only}]
         only-identity-postgres:
           files: ["!**/internal/identity/postgres/*", "!**/cmd/duq/*", "!**/test/**"]
           deny: [{pkg: github.com/duq-ecosystem/duq/internal/identity/postgres$, desc: *only}]

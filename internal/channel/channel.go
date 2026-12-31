@@ -61,6 +61,19 @@ type Inbound struct {
 	BotAdmin bool
 	// Membership carries a bot chat-membership transition (e.g. Telegram my_chat_member); nil for normal messages.
 	Membership *MembershipChange
+	// Location carries an inbound geographic fix or venue pin when the message shared one.
+	Location *LocationInfo
+}
+
+// LocationInfo holds a geographic fix or venue pin received from a channel.
+type LocationInfo struct {
+	Latitude       float64
+	Longitude      float64
+	AccuracyMeters float64
+	Live           bool
+	LiveEdit       bool
+	Title          string
+	Address        string
 }
 
 // Attachment is an inbound or outbound photo or file.

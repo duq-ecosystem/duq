@@ -80,7 +80,8 @@ it.
 | `internal/command` | The command port: a command of the core (`Command`), with the line a channel's menu shows beside its name (`Description`), its call (`Call`), its reply (`Reply`) and a reply's choice (`Choice`); `Keeper`, a command that keeps the secret of a call before the journal is given the call; `Redactor`, a command that keeps the secrets of a message that calls none and hides them from the journal and the model | Changing what every command of the core offers |
 | `internal/command/commandtest` | A command in memory that records its calls; imported by tests only | Testing code that runs a command |
 | `internal/command/enginecommand` | The command of the core `/engine` (`New`); imported only by `cmd/duq` | Changing how the owner switches the engine |
-| `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner | Changing who Duq knows |
+| `internal/identity` | The identity port (`A-23`): users, their accounts in channels, the one owner, `Allowlist`, `Locations`, and `Geocoder` | Changing who Duq knows or how owner location is stored |
+| `internal/identity/geocoder` | Keyless HTTP `identity.Geocoder` adapter over Open-Meteo and Nominatim using an injected `http.RoundTripper`; imported only by `cmd/duq` | Changing place/coordinate geocoding or timezone lookup |
 | `internal/pairing` | The pairing of the owner by a code sent in the channel (`Code`, `Owner`), on the port `identity.Identity` it is given; reaches nothing of the machine; imported only by `cmd/duq` | Changing how the owner is paired |
 | `internal/identity/identitytest` | The contract of the identity port as one suite of tests, and the identity in memory that passes it; imported by tests only | Testing code that uses the identity, or changing the port |
 | `internal/identity/postgres` | The identity in the tables `users` and `channel_accounts`; imported only by `cmd/duq` | Changing those tables |

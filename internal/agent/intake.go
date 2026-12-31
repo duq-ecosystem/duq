@@ -30,6 +30,8 @@ type intake struct {
 	log         *slog.Logger
 	identity    identity.Identity
 	allowlist   identity.Allowlist
+	locations   identity.Locations
+	geocoder    identity.Geocoder
 	defaultChan channel.Channel
 	speech      speech.Speech
 	// commands are the commands of the core by name.
@@ -58,6 +60,9 @@ func (in *intake) accept(ctx context.Context, ch channel.Channel, m channel.Inbo
 	}
 	byOwner := known && user.Owner
 	if err := in.noteOwnerLanguage(ctx, user, byOwner, m.Language); err != nil {
+		return err
+	}
+	if done, err := in.applyInboundLocation(ctx, user, byOwner, &m); err != nil || done {
 		return err
 	}
 	if m.ChatKind == "group" {

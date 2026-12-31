@@ -40,6 +40,7 @@ type turns struct {
 	approvals      *approvals
 	place          place
 	allowlist      identity.Allowlist
+	locations      identity.Locations
 	speech         speech.Speech
 	onApprovalDone func(ctx context.Context, tool string, approved bool, outcome string)
 	startTurn      func(ctx context.Context, turn int64, kind, channel string) (context.Context, func(outcome string, err error))
@@ -185,7 +186,7 @@ func (tr *turns) ensureDraft(ctx context.Context, t *turn, live **drafter, compa
 // refusal of a summary.
 func (tr *turns) fit(call context.Context, t *turn, live **drafter) (req engine.Request, failure, err error) {
 	for {
-		req := tr.ledger.request(t.seq)
+		req := tr.withOwnerLocation(call, t, tr.ledger.request(t.seq))
 		earlier := tr.ledger.before(t.seq)
 		if tr.fits(req) || len(earlier) == 0 {
 			req, failure := within(req, tr.fits)

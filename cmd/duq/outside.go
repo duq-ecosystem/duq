@@ -116,6 +116,7 @@ type outside struct {
 type database struct {
 	identity        identity.Identity
 	allowlist       identity.Allowlist
+	locations       identity.Locations
 	journal         journal.Journal
 	records         journal.Records
 	telemetryWriter telemetry.Writer
@@ -380,6 +381,7 @@ func openPostgres(ctx context.Context, dsn, storeKey string) (database, error) {
 	return database{
 		identity:        idStore,
 		allowlist:       idStore,
+		locations:       idStore,
 		journal:         journalStore,
 		records:         journalStore,
 		telemetryWriter: telStore,

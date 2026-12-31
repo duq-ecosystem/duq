@@ -650,7 +650,7 @@ func TestReceiveHandsAPressToTheCoreAndAcknowledgesItAfter(t *testing.T) {
 			if !reflect.DeepEqual(r.accepted, c.accepted) || !reflect.DeepEqual(r.events, c.events) {
 				t.Errorf("Receive gave accept %+v in the order %v; want %+v in the order %v", r.accepted, r.events, c.accepted, c.events)
 			}
-			if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","callback_query","message_reaction","my_chat_member"]`); !reflect.DeepEqual(got, want) {
+			if got, want := r.calls[0].body["allowed_updates"], decoded(t, `["message","edited_message","callback_query","message_reaction","my_chat_member"]`); !reflect.DeepEqual(got, want) {
 				t.Errorf("Receive's getUpdates asked for allowed_updates %v; want %v", got, want)
 			}
 			for _, call := range r.calls {
@@ -925,5 +925,96 @@ func TestTelegramCarriesSenderLanguageCodeOnPairingMessagesAndPresses(t *testing
 	}
 	if !slices.Equal(langs, []string{"ru", "en"}) {
 		t.Errorf("Receive handed over Language tags %q; want [ru en]", langs)
+	}
+}
+
+func TestReceiveLocationVenueAndEditedLiveLocation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	updates := []telego.Update{
+		{
+			UpdateID: 10,
+			Message: &telego.Message{
+				MessageID: 21, Date: 1,
+				From:     &telego.User{ID: 4242, FirstName: "Owner"},
+				Chat:     telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+				Location: &telego.Location{Latitude: -23.5505, Longitude: -46.6333, HorizontalAccuracy: 14.5, LivePeriod: 900},
+			},
+		},
+		{
+			UpdateID: 11,
+			EditedMessage: &telego.Message{
+				MessageID: 21, Date: 1, EditDate: 2,
+				From:     &telego.User{ID: 4242, FirstName: "Owner"},
+				Chat:     telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+				Location: &telego.Location{Latitude: -23.5510, Longitude: -46.6340, HorizontalAccuracy: 9.0, LivePeriod: 900},
+			},
+		},
+		{
+			UpdateID: 12,
+			EditedMessage: &telego.Message{
+				MessageID: 22, Date: 1, EditDate: 2, Text: "ordinary text edit ignored",
+				From: &telego.User{ID: 4242, FirstName: "Owner"},
+				Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+			},
+		},
+		{
+			UpdateID: 13,
+			EditedMessage: &telego.Message{
+				MessageID: 23, Date: 1, EditDate: 2,
+				From:     &telego.User{ID: 4242, FirstName: "ChannelPost"},
+				Chat:     telego.Chat{ID: -100999, Type: telego.ChatTypeChannel},
+				Location: &telego.Location{Latitude: 1, Longitude: 2},
+			},
+		},
+		{
+			UpdateID: 14,
+			Message: &telego.Message{
+				MessageID: 24, Date: 1,
+				From: &telego.User{ID: 4242, FirstName: "Owner"},
+				Chat: telego.Chat{ID: 4242, Type: telego.ChatTypePrivate},
+				Venue: &telego.Venue{
+					Location: telego.Location{Latitude: -27.5954, Longitude: -48.5480, HorizontalAccuracy: 5},
+					Title:    "Mercado Público",
+					Address:  "Centro, Florianópolis",
+				},
+			},
+		},
+	}
+	var mu sync.Mutex
+	polls := [][]telego.Update{updates}
+	cRecv, _ := recording(t, func(_ string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(polls) == 0 {
+			cancel()
+			return http.StatusOK, `{"ok":true,"result":[]}`
+		}
+		raw, err := json.Marshal(polls[0])
+		if err != nil {
+			t.Errorf("json.Marshal = %v", err)
+		}
+		polls = polls[1:]
+		return http.StatusOK, `{"ok":true,"result":` + string(raw) + `}`
+	})
+	var got []channel.Inbound
+	if err := cRecv.Receive(ctx, func(_ context.Context, m channel.Inbound) error {
+		got = append(got, m)
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Receive = %v; want context.Canceled", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len(got) = %d; want 3 (pin, live edit, venue): %+v", len(got), got)
+	}
+	if got[0].ID != "4242/21" || got[0].Location == nil || !got[0].Location.Live || got[0].Location.LiveEdit || got[0].Location.Latitude != -23.5505 {
+		t.Errorf("got[0] = %+v, loc=%+v", got[0], got[0].Location)
+	}
+	if got[1].ID != "4242/21/live:11" || got[1].Location == nil || !got[1].Location.Live || !got[1].Location.LiveEdit || got[1].Location.Latitude != -23.5510 {
+		t.Errorf("got[1] = %+v, loc=%+v", got[1], got[1].Location)
+	}
+	if got[2].ID != "4242/24" || got[2].Location == nil || got[2].Location.Title != "Mercado Público" || got[2].Location.Address != "Centro, Florianópolis" {
+		t.Errorf("got[2] = %+v, loc=%+v", got[2], got[2].Location)
 	}
 }

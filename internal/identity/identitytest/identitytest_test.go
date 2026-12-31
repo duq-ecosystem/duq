@@ -38,3 +38,20 @@ func TestTheAllowlistInMemoryKeepsTheContract(t *testing.T) {
 	t.Parallel()
 	AllowlistContract(t, func(*testing.T) identity.Allowlist { return New() })
 }
+
+// Pipeline: Owner location persists across set, get, and clear
+func TestPipelineOwnerLocationPersistsAcrossSetGetAndClear(t *testing.T) {
+	t.Parallel()
+	LocationsContract(t, func(t *testing.T) (identity.Locations, string) {
+		t.Helper()
+		ids := New()
+		if err := ids.PairOwner(t.Context(), identity.Account{Channel: "telegram", ExternalID: "42", Address: "42"}); err != nil {
+			t.Fatal(err)
+		}
+		owner, _, ok, err := ids.Owner(t.Context())
+		if err != nil || !ok {
+			t.Fatalf("Owner() = (%+v, %v, %v)", owner, ok, err)
+		}
+		return ids, owner.ID
+	})
+}
