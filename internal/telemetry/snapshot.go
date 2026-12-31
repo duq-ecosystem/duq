@@ -213,6 +213,7 @@ func (c *Collector) Snapshot(ctx context.Context, q Query) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	c.flushPending(ctx)
 	now := c.now().UTC()
 	since := now.Add(-dur)
 	spanLimit := normalizeLimit(q.SpanLimit, defaultSpanLimit, maxSpanLimit)
@@ -307,6 +308,7 @@ func (c *Collector) Failures(ctx context.Context, q FailuresQuery) (FailuresResu
 	if err != nil {
 		return FailuresResult{}, err
 	}
+	c.flushPending(ctx)
 	now := c.now().UTC()
 	since := now.Add(-dur)
 	limit := normalizeLimit(q.Limit, defaultSpanLimit, maxSpanLimit)
@@ -344,6 +346,7 @@ func (c *Collector) Trace(ctx context.Context, traceID string, turn int64, limit
 	if traceID == "" && turn <= 0 {
 		return TraceResult{}, ErrInvalidTraceSelector
 	}
+	c.flushPending(ctx)
 	capLimit := normalizeLimit(limit, defaultSpanLimit, maxSpanLimit)
 	var (
 		spans []SpanItem

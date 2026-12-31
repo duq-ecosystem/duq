@@ -7,12 +7,16 @@ import wave
 import numpy as np
 
 from duq_voice.speech import (
+    SAMPLE_RATE,
+    GigaAmRecognizer,
     OggOpusWriter,
+    PiperSynthesizer,
     Recognizer,
     SileroVad,
     SmartTurnDetector,
     Synthesizer,
     _ogg_crc,
+    _whisper_log_mel,
     clean_tts_text,
     decode_ogg_opus,
     decode_opus_frame,
@@ -347,3 +351,101 @@ def test_number_to_words_ru_and_en_boundaries() -> None:
         "billion",
     ]
     assert int_to_en_words(1_000_000_000_000) == ["one"] + ["zero"] * 12
+
+
+def test_gigaam_recognizer_piper_synthesizer_and_whisper_log_mel_branches(
+    monkeypatch, tmp_path
+) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    # 1. _whisper_log_mel: < max_samples, == max_samples, and > max_samples (last 8s slice).
+    max_samples = 8 * SAMPLE_RATE
+    rng = np.random.default_rng(42)
+    tail = rng.uniform(-0.5, 0.5, size=max_samples).astype(np.float32)
+    prefix = np.ones(1600, dtype=np.float32) * 0.9
+    mel_exact = _whisper_log_mel(tail)
+    mel_over = _whisper_log_mel(np.concatenate([prefix, tail]))
+    mel_short = _whisper_log_mel(tail[:3200])
+    assert mel_exact.shape == (1, 80, 800) and mel_exact.dtype == np.float32
+    assert mel_short.shape == (1, 80, 800) and np.isfinite(mel_short).all()
+    assert np.allclose(mel_over, mel_exact, atol=1e-6)
+
+    # 2. GigaAmRecognizer: empty PCM short-circuits; non-empty PCM feeds sherpa stream.
+    created_kwargs: dict[str, object] = {}
+    stream_calls: list[tuple[int, np.ndarray]] = []
+    decoded_streams: list[object] = []
+
+    class _StubStream:
+        def __init__(self) -> None:
+            self.result = SimpleNamespace(text="  Привет, мир!  ")
+
+        def accept_waveform(self, rate: int, samples: np.ndarray) -> None:
+            stream_calls.append((rate, samples))
+
+    class _StubOfflineRecognizer:
+        def create_stream(self) -> _StubStream:
+            return _StubStream()
+
+        def decode_stream(self, stream: object) -> None:
+            decoded_streams.append(stream)
+
+    def _from_transducer(**kwargs: object) -> _StubOfflineRecognizer:
+        created_kwargs.update(kwargs)
+        return _StubOfflineRecognizer()
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sherpa_onnx",
+        SimpleNamespace(OfflineRecognizer=SimpleNamespace(from_transducer=_from_transducer)),
+    )
+    rec = GigaAmRecognizer(
+        tmp_path / "enc.onnx",
+        tmp_path / "dec.onnx",
+        tmp_path / "join.onnx",
+        tmp_path / "tokens.txt",
+    )
+    assert created_kwargs["sample_rate"] == SAMPLE_RATE
+    assert rec.transcribe_pcm(b"") == ""
+    assert stream_calls == []
+    pcm_in = struct.pack("<2h", 16384, -16384)
+    assert rec.transcribe_pcm(pcm_in) == "Привет, мир!"
+    assert len(stream_calls) == 1 and len(decoded_streams) == 1
+    assert stream_calls[0][0] == SAMPLE_RATE
+    assert np.allclose(stream_calls[0][1], np.array([0.5, -0.5], dtype=np.float32))
+
+    # 3. PiperSynthesizer: empty after clean_tts_text -> b""; non-16k rate resamples to 16 kHz.
+    synth_inputs: list[str] = []
+    raw_32k = (
+        np.round(8000.0 * np.sin(2.0 * np.pi * 400.0 * np.arange(3200) / 32000.0))
+        .astype(np.int16)
+        .tobytes()
+    )
+
+    class _StubPiperVoice:
+        def __init__(self, sample_rate: int) -> None:
+            self.config = SimpleNamespace(sample_rate=sample_rate)
+
+        def synthesize(self, cleaned: str) -> list[object]:
+            synth_inputs.append(cleaned)
+            mid = len(raw_32k) // 2
+            return [
+                SimpleNamespace(audio_int16_bytes=raw_32k[:mid]),
+                SimpleNamespace(audio_int16_bytes=raw_32k[mid:]),
+            ]
+
+    monkeypatch.setitem(
+        sys.modules,
+        "piper_tts",
+        SimpleNamespace(
+            PiperVoice=SimpleNamespace(load=lambda _m, config_path=None: _StubPiperVoice(32000))
+        ),
+    )
+    syn = PiperSynthesizer(tmp_path / "voice.onnx", tmp_path / "voice.onnx.json")
+    assert syn.synthesize_pcm("   **`**   ") == b""
+    assert synth_inputs == []
+    pcm_16k = syn.synthesize_pcm("Привет **дуг**!")
+    assert synth_inputs == ["Привет дуг!"]
+    assert len(pcm_16k) == 1600 * 2  # 100 ms resampled from 32 kHz (3200 samples) to 16 kHz
+    syn._voice = _StubPiperVoice(SAMPLE_RATE)
+    assert syn.synthesize_pcm("Тест") == raw_32k

@@ -138,10 +138,6 @@ typedef struct {
 	fn_screen_rect gdk_screen_get_monitor_workarea;
 } duq_hud_syms;
 
-extern void goDuqHudToggleVisible(void);
-extern void goDuqHudPushToTalk(void);
-extern void goDuqHudToggleMute(void);
-
 typedef struct {
 	duq_hud_syms* s;
 	int cmd;
@@ -258,10 +254,11 @@ static void duq_sync_borders(duq_hud_syms* s) {
 static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 	if (!s || !s->win) return;
 	int was_exp = s->expanded;
+	int was_acting = s->acting;
 	s->acting = acting ? 1 : 0;
 	duq_sync_borders(s);
 	int target_h = exp ? 460 : (acting ? 108 : 58);
-	if (s->shift_up == 0) {
+	if (s->win_x == 0 && s->win_y == 0) {
 		duq_sync_pos(s);
 	}
 	int base_y = s->win_y + s->shift_up;
@@ -285,6 +282,8 @@ static void duq_set_layout(duq_hud_syms* s, int exp, int acting) {
 			if (!was_exp) {
 				if (s->gtk_window_present) s->gtk_window_present(s->win);
 				if (s->wv && s->gtk_widget_grab_focus) s->gtk_widget_grab_focus(s->wv);
+			} else if (was_acting && s->wv && s->gtk_widget_grab_focus) {
+				s->gtk_widget_grab_focus(s->wv);
 			}
 		}
 		return;
@@ -337,7 +336,11 @@ static int duq_idle_dispatch(void* data) {
 				s->border[i] = NULL;
 			}
 		}
-		if (s->win) ((void(*)(void*))s->gtk_widget_destroy)(s->win);
+		if (s->win) {
+			((void(*)(void*))s->gtk_widget_destroy)(s->win);
+			s->win = NULL;
+			s->wv = NULL;
+		}
 		if (s->gtk_main_quit) s->gtk_main_quit();
 		break;
 	case 8: {
@@ -481,6 +484,15 @@ static int duq_init_check(duq_hud_syms* s) {
 static void on_menu_toggle(void* w, void* d) { (void)w; (void)d; goDuqHudToggleVisible(); }
 static void on_menu_ptt(void* w, void* d) { (void)w; (void)d; goDuqHudPushToTalk(); }
 static void on_menu_mute(void* w, void* d) { (void)w; (void)d; goDuqHudToggleMute(); }
+static int on_hud_button_press(void* w, void* ev, void* data) {
+	(void)w;
+	(void)ev;
+	duq_hud_syms* s = (duq_hud_syms*)data;
+	if (s && s->win && s->expanded && !s->acting && s->gtk_window_present) {
+		s->gtk_window_present(s->win);
+	}
+	return 0;
+}
 
 static void duq_post_idle(duq_hud_syms* s, int cmd, int x, int y) {
 	if (!s || !s->g_idle_add) return;
@@ -611,6 +623,10 @@ static int duq_create_ui(duq_hud_syms* s, const char* url, const char* icon_dir)
 	s->ind = ind;
 	s->visible = 1;
 	s->acting = 0;
+	if (s->g_signal_connect_data) {
+		s->g_signal_connect_data(win, "button-press-event", (void*)on_hud_button_press, s, NULL, 0);
+		s->g_signal_connect_data(wv, "button-press-event", (void*)on_hud_button_press, s, NULL, 0);
+	}
 	duq_create_borders(s);
 	return 1;
 }
@@ -627,6 +643,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -809,7 +826,7 @@ func desktopAllowed(env func(string) (string, bool)) bool {
 	if env == nil {
 		return false
 	}
-	if v, _ := env("DUQ_NODE_HUD"); v == "off" {
+	if v, _ := env("DUQ_NODE_HUD"); strings.EqualFold(strings.TrimSpace(v), "off") {
 		return false
 	}
 	disp, _ := env("DISPLAY")

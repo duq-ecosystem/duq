@@ -209,33 +209,6 @@ func (s *Screen) buildScreenHooks(ctx context.Context, steps []cua.Action) (cua.
 	return hooks, h.NoteInterrupt, h.End
 }
 
-func agentCursorTarget(act cua.Action, bounds *cua.Rect) (int, int, bool) {
-	switch act.Kind {
-	case cua.ActDrag:
-		return act.ToX, act.ToY, true
-	case cua.ActClick, cua.ActDoubleClick, cua.ActRightClick, cua.ActHover:
-		x, y := resolvePoint(act, bounds)
-		return x, y, true
-	case cua.ActScroll, cua.ActFill, cua.ActType, cua.ActPress, cua.ActSelect:
-		if strings.TrimSpace(act.Ref) == "" && act.X == 0 && act.Y == 0 {
-			return 0, 0, false
-		}
-		x, y := resolvePoint(act, bounds)
-		return x, y, true
-	case cua.ActWaitSettle, cua.ActWait:
-		return 0, 0, false
-	default:
-		return 0, 0, false
-	}
-}
-
-func resolvePoint(act cua.Action, bounds *cua.Rect) (int, int) {
-	if bounds != nil {
-		return bounds.X + bounds.W/2, bounds.Y + bounds.H/2
-	}
-	return act.X, act.Y
-}
-
 func formatStepLabel(act cua.Action) string {
 	if ref := strings.TrimSpace(act.Ref); ref != "" {
 		return fmt.Sprintf("%s %s", act.Kind, formatSnapRef(ref))

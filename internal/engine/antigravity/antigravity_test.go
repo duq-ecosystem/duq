@@ -690,6 +690,7 @@ func TestPipelineAntigravitySeedsAFreshACPSessionLargerThanOnePromptRPCInChunks(
 	}
 }
 
+// Pipeline: Usage invariant and extended token fields survive all engine adapters and remote transport
 func TestAntigravityUsageDetailsAndPartialErrorPreservation(t *testing.T) {
 	t.Parallel()
 	t.Run("usage_mapping", func(t *testing.T) {

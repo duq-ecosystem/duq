@@ -16,7 +16,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -153,8 +156,62 @@ func TestParseCoreConfigAndOTLPExporter(t *testing.T) {
 			t.Fatalf("exp.Shutdown(%q) = %v", tc.endpoint, err)
 		}
 	}
+
+	for _, empty := range []string{"", "   "} {
+		if mp, err := newOTLPMeterProvider(t.Context(), empty); err != nil || mp != nil {
+			t.Fatalf("newOTLPMeterProvider(%q) = (%v, %v), want (nil, nil)", empty, mp, err)
+		}
+	}
+	for _, badURL := range []string{"not-a-url", "ftp://collector:4318", "http://"} {
+		if _, err := newOTLPMeterProvider(t.Context(), badURL); err == nil {
+			t.Fatalf("newOTLPMeterProvider(%q) expected error", badURL)
+		}
+	}
+	for _, tc := range []struct {
+		endpoint string
+		wantPath string
+	}{
+		{endpoint: "  http://127.0.0.1:4318  ", wantPath: "/v1/metrics"},
+		{endpoint: "http://127.0.0.1:4318/", wantPath: "/v1/metrics"},
+		{endpoint: "http://127.0.0.1:4318/v1/traces", wantPath: "/v1/metrics"},
+		{endpoint: "http://127.0.0.1:4318/otel/v1/traces", wantPath: "/otel/v1/metrics"},
+		{endpoint: "http://127.0.0.1:4318/custom/metrics", wantPath: "/custom/metrics"},
+	} {
+		var gotMethod, gotPath string
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotMethod = r.Method
+			gotPath = r.URL.Path
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(bytes.NewReader(nil)),
+				Request:    r,
+			}, nil
+		})}
+		mp, err := newOTLPMeterProviderWithOptions(
+			t.Context(),
+			tc.endpoint,
+			otlpmetrichttp.WithHTTPClient(client),
+			otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}),
+		)
+		if err != nil || mp == nil {
+			t.Fatalf("newOTLPMeterProviderWithOptions(%q) = (%v, %v)", tc.endpoint, mp, err)
+		}
+		ctr, err := mp.Meter("duq").Int64Counter("duq.probe.calls")
+		if err != nil {
+			t.Fatalf("Int64Counter(%q) = %v", tc.endpoint, err)
+		}
+		ctr.Add(t.Context(), 1)
+		if err := mp.Shutdown(t.Context()); err != nil {
+			t.Fatalf("mp.Shutdown(%q) = %v", tc.endpoint, err)
+		}
+		if gotMethod != http.MethodPost || gotPath != tc.wantPath {
+			t.Fatalf("metric endpoint %q sent %s %q, want POST %q", tc.endpoint, gotMethod, gotPath, tc.wantPath)
+		}
+	}
 }
 
+// Pipeline: OTLP exporter activates only when OTEL_EXPORTER_OTLP_ENDPOINT is non-empty
 func TestInitCoreTelemetryWiresExporterAndSkipsWhenEmpty(t *testing.T) {
 	t.Parallel()
 	engMap := map[models.Level]engine.Engine{
@@ -163,12 +220,19 @@ func TestInitCoreTelemetryWiresExporterAndSkipsWhenEmpty(t *testing.T) {
 		}),
 	}
 	cfg := setup{config: config{JournalResult: 16384}, telemetryRetentionDays: 14}
-	var calls int
-	open := outside{spanExporter: func(_ context.Context, ep string) (sdktrace.SpanExporter, error) {
-		calls++
-		t.Fatalf("spanExporter unexpectedly called for empty endpoint: %q", ep)
-		return nil, errors.New("unexpected spanExporter call")
-	}}
+	var calls, meterCalls int
+	open := outside{
+		spanExporter: func(_ context.Context, ep string) (sdktrace.SpanExporter, error) {
+			calls++
+			t.Fatalf("spanExporter unexpectedly called for empty endpoint: %q", ep)
+			return nil, errors.New("unexpected spanExporter call")
+		},
+		meterProvider: func(_ context.Context, ep string) (*sdkmetric.MeterProvider, error) {
+			meterCalls++
+			t.Fatalf("meterProvider unexpectedly called for empty endpoint: %q", ep)
+			return nil, errors.New("unexpected meterProvider call")
+		},
+	}
 	col, err := initCoreTelemetry(t.Context(), "native", engMap, &cfg, database{}, open)
 	if err != nil {
 		t.Fatalf("initCoreTelemetry(empty endpoint) = %v", err)
@@ -176,11 +240,13 @@ func TestInitCoreTelemetryWiresExporterAndSkipsWhenEmpty(t *testing.T) {
 	if err := col.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if calls != 0 {
-		t.Fatalf("calls = %d, want 0", calls)
+	if calls != 0 || meterCalls != 0 {
+		t.Fatalf("calls = (%d, %d), want (0, 0)", calls, meterCalls)
 	}
 
 	spy := &spySpanExporter{}
+	manualReader := sdkmetric.NewManualReader()
+	extMP := sdkmetric.NewMeterProvider(sdkmetric.WithReader(manualReader))
 	cfg.otlpEndpoint = "http://collector.invalid:4318/v1/traces"
 	open.spanExporter = func(_ context.Context, ep string) (sdktrace.SpanExporter, error) {
 		calls++
@@ -189,18 +255,66 @@ func TestInitCoreTelemetryWiresExporterAndSkipsWhenEmpty(t *testing.T) {
 		}
 		return spy, nil
 	}
-	col2, err := initCoreTelemetry(t.Context(), "native", map[models.Level]engine.Engine{}, &cfg, database{}, open)
+	open.meterProvider = func(_ context.Context, ep string) (*sdkmetric.MeterProvider, error) {
+		meterCalls++
+		if ep != cfg.otlpEndpoint {
+			t.Fatalf("meter endpoint = %q, want %q", ep, cfg.otlpEndpoint)
+		}
+		return extMP, nil
+	}
+	wiredEngines := map[models.Level]engine.Engine{
+		models.Default: enginetest.New(func(context.Context, engine.Request) (engine.Reply, error) {
+			return engine.Reply{Message: dialog.TextMessage(dialog.Assistant, "ok")}, nil
+		}),
+	}
+	col2, err := initCoreTelemetry(t.Context(), "native", wiredEngines, &cfg, database{}, open)
 	if err != nil {
 		t.Fatalf("initCoreTelemetry(with endpoint) = %v", err)
 	}
-	if calls != 1 {
-		t.Fatalf("calls = %d, want 1", calls)
+	if calls != 1 || meterCalls != 1 {
+		t.Fatalf("calls = (%d, %d), want (1, 1)", calls, meterCalls)
+	}
+	if _, err := wiredEngines[models.Default].Step(t.Context(), engine.Request{}); err != nil {
+		t.Fatalf("wiredEngines[Default].Step = %v", err)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := manualReader.Collect(t.Context(), &rm); err != nil {
+		t.Fatalf("manualReader.Collect = %v", err)
+	}
+	var sawStepsMetric bool
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == "duq.engine.steps" {
+				sawStepsMetric = true
+			}
+		}
+	}
+	if !sawStepsMetric {
+		t.Fatalf("expected duq.engine.steps metric on ExternalMeterProvider, got %+v", rm.ScopeMetrics)
 	}
 	if err := col2.Shutdown(t.Context()); err != nil {
 		t.Fatalf("col2.Shutdown: %v", err)
 	}
 	if spy.shutdowns.Load() != 1 {
 		t.Fatalf("spy.shutdowns = %d, want 1", spy.shutdowns.Load())
+	}
+	if !errors.Is(manualReader.Shutdown(t.Context()), sdkmetric.ErrReaderShutdown) {
+		t.Fatal("expected col2.Shutdown to shut down ExternalMeterProvider")
+	}
+
+	meterBoom := errors.New("meter boom")
+	spyCleanup := &spySpanExporter{}
+	open.spanExporter = func(context.Context, string) (sdktrace.SpanExporter, error) {
+		return spyCleanup, nil
+	}
+	open.meterProvider = func(context.Context, string) (*sdkmetric.MeterProvider, error) {
+		return nil, meterBoom
+	}
+	if _, err := initCoreTelemetry(t.Context(), "native", map[models.Level]engine.Engine{}, &cfg, database{}, open); !errors.Is(err, meterBoom) {
+		t.Fatalf("initCoreTelemetry(meterBoom) = %v, want %v", err, meterBoom)
+	}
+	if spyCleanup.shutdowns.Load() != 1 {
+		t.Fatalf("spyCleanup.shutdowns = %d, want 1 when meterProvider fails", spyCleanup.shutdowns.Load())
 	}
 
 	boom := errors.New("exporter boom")
@@ -209,6 +323,19 @@ func TestInitCoreTelemetryWiresExporterAndSkipsWhenEmpty(t *testing.T) {
 	}
 	if _, err := initCoreTelemetry(t.Context(), "native", map[models.Level]engine.Engine{}, &cfg, database{}, open); !errors.Is(err, boom) {
 		t.Fatalf("initCoreTelemetry error = %v, want %v", err, boom)
+	}
+
+	if err := closeExternalTelemetry(t.Context(), boom, nil, nil); !errors.Is(err, boom) {
+		t.Fatalf("closeExternalTelemetry(nil, nil) = %v, want %v", err, boom)
+	}
+	spyClose := &spySpanExporter{}
+	mrClose := sdkmetric.NewManualReader()
+	mpClose := sdkmetric.NewMeterProvider(sdkmetric.WithReader(mrClose))
+	if err := closeExternalTelemetry(t.Context(), boom, spyClose, mpClose); !errors.Is(err, boom) {
+		t.Fatalf("closeExternalTelemetry(non-nil) = %v, want %v", err, boom)
+	}
+	if spyClose.shutdowns.Load() != 1 || !errors.Is(mrClose.Shutdown(t.Context()), sdkmetric.ErrReaderShutdown) {
+		t.Fatalf("closeExternalTelemetry did not shut down both resources: spans=%d", spyClose.shutdowns.Load())
 	}
 }
 
@@ -456,6 +583,7 @@ func (c *fakeVoiceClient) Brain(ctx context.Context, _ ...grpc.CallOption) (grpc
 	return s, nil
 }
 
+// Pipeline: VoiceService.Brain propagates traceparent and persists structured duq-voice lifecycle events
 func TestCoreTelemetryWiringForUIAndVoiceBrain(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 31, 6, 30, 0, 0, time.UTC)

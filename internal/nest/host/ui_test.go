@@ -717,3 +717,53 @@ func TestNewBrowserLifecycle(t *testing.T) {
 		t.Fatal("BrowserTabs after Close() expected error")
 	}
 }
+
+func TestNestModifierNormalizationAndPressTextFallback(t *testing.T) {
+	t.Parallel()
+	var cache snapshotCache
+
+	if got := normalizeModifier("  Super  "); got != "Meta" {
+		t.Fatalf("normalizeModifier(Super) = %q, want Meta", got)
+	}
+	for _, tc := range []struct {
+		name string
+		act  ui.Action
+		want string
+	}{
+		{
+			name: "press_empty_key_uses_text_with_super_modifier",
+			act:  ui.Action{Kind: ui.ActionPress, Text: " comma ", Modifiers: []string{"super", "shift"}},
+			want: "Meta+Shift+comma",
+		},
+		{
+			name: "press_explicit_key_prefers_key_over_text",
+			act:  ui.Action{Kind: ui.ActionPress, Key: "k", Text: "ignored", Modifiers: []string{"super"}},
+			want: "Meta+k",
+		},
+		{
+			name: "press_without_modifiers_keeps_empty_key",
+			act:  ui.Action{Kind: ui.ActionPress, Text: "k"},
+			want: "",
+		},
+		{
+			name: "type_with_modifiers_does_not_substitute_text_into_key",
+			act:  ui.Action{Kind: ui.ActionType, Text: "hello", Modifiers: []string{"super"}},
+			want: "",
+		},
+	} {
+		bAct, err := convertBrowserAction(tc.act, "", &cache)
+		if err != nil {
+			t.Fatalf("%s: convertBrowserAction err = %v", tc.name, err)
+		}
+		if bAct.Key != tc.want {
+			t.Fatalf("%s: browser Key = %q, want %q", tc.name, bAct.Key, tc.want)
+		}
+		sAct, err := convertScreenAction(tc.act, "", &cache)
+		if err != nil {
+			t.Fatalf("%s: convertScreenAction err = %v", tc.name, err)
+		}
+		if sAct.Key != tc.want {
+			t.Fatalf("%s: screen Key = %q, want %q", tc.name, sAct.Key, tc.want)
+		}
+	}
+}

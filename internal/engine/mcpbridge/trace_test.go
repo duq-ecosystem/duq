@@ -27,6 +27,7 @@ func (h *spanCaptureHandler) Handle(ctx context.Context, _ slog.Record) error {
 func (h *spanCaptureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *spanCaptureHandler) WithGroup(string) slog.Handler      { return h }
 
+// Pipeline: W3C traceparent correlates core, gRPC peers, mcpbridge tools, and slog records
 func TestBridgePropagatesMetaTraceparentAndFallsBackToStepSpan(t *testing.T) {
 	t.Parallel()
 	stepSC := trace.NewSpanContext(trace.SpanContextConfig{

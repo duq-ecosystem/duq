@@ -146,6 +146,7 @@ type BatchConfig struct {
 	Retention       time.Duration
 	PruneCooldown   time.Duration
 	PruneBatchLimit int
+	OnDrop          func(kind string, count int64)
 }
 
 type flushRequest struct {
@@ -159,6 +160,7 @@ type flushRequest struct {
 type BatchExporter struct {
 	writer          Writer
 	now             func() time.Time
+	onDrop          func(kind string, count int64)
 	batchSize       int
 	flushInterval   time.Duration
 	retention       time.Duration
@@ -216,6 +218,7 @@ func NewBatchExporter(cfg BatchConfig) (*BatchExporter, error) {
 	b := &BatchExporter{
 		writer:          cfg.Writer,
 		now:             nowFn,
+		onDrop:          cfg.OnDrop,
 		batchSize:       batchSize,
 		flushInterval:   flushInterval,
 		retention:       cfg.Retention,
@@ -243,6 +246,20 @@ func (b *BatchExporter) OnEnd(s sdktrace.ReadOnlySpan) {
 	b.EnqueueSpan(convertSpanRecord(s))
 }
 
+func (b *BatchExporter) addDroppedSpans(n int64) {
+	b.droppedSpans.Add(n)
+	if b.onDrop != nil {
+		b.onDrop("spans", n)
+	}
+}
+
+func (b *BatchExporter) addDroppedUsage(n int64) {
+	b.droppedUsage.Add(n)
+	if b.onDrop != nil {
+		b.onDrop("usage", n)
+	}
+}
+
 // EnqueueSpan queues rec for asynchronous batch export. Full or closed queues drop immediately and increment DroppedSpans.
 func (b *BatchExporter) EnqueueSpan(rec SpanRecord) {
 	if b == nil {
@@ -251,7 +268,7 @@ func (b *BatchExporter) EnqueueSpan(rec SpanRecord) {
 	b.mu.RLock()
 	if b.closed {
 		b.mu.RUnlock()
-		b.droppedSpans.Add(1)
+		b.addDroppedSpans(1)
 		return
 	}
 	select {
@@ -260,7 +277,7 @@ func (b *BatchExporter) EnqueueSpan(rec SpanRecord) {
 			b.nudge()
 		}
 	default:
-		b.droppedSpans.Add(1)
+		b.addDroppedSpans(1)
 	}
 	b.mu.RUnlock()
 }
@@ -273,7 +290,7 @@ func (b *BatchExporter) EnqueueUsage(rec UsageRecord) {
 	b.mu.RLock()
 	if b.closed {
 		b.mu.RUnlock()
-		b.droppedUsage.Add(1)
+		b.addDroppedUsage(1)
 		return
 	}
 	select {
@@ -282,7 +299,7 @@ func (b *BatchExporter) EnqueueUsage(rec UsageRecord) {
 			b.nudge()
 		}
 	default:
-		b.droppedUsage.Add(1)
+		b.addDroppedUsage(1)
 	}
 	b.mu.RUnlock()
 }
@@ -303,8 +320,8 @@ func (b *BatchExporter) DroppedUsage() int64 {
 	return b.droppedUsage.Load()
 }
 
-// ForceFlush drains all currently queued spans and usage rows to the Writer.
-func (b *BatchExporter) ForceFlush(ctx context.Context) error {
+// Flush synchronously drains all currently queued spans and usage rows to the Writer before returning or until ctx is done.
+func (b *BatchExporter) Flush(ctx context.Context) error {
 	if b == nil {
 		return nil
 	}
@@ -329,6 +346,11 @@ func (b *BatchExporter) ForceFlush(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// ForceFlush drains all currently queued spans and usage rows to the Writer.
+func (b *BatchExporter) ForceFlush(ctx context.Context) error {
+	return b.Flush(ctx)
 }
 
 func (b *BatchExporter) waitDrain(ctx context.Context) error {
@@ -446,13 +468,13 @@ func (b *BatchExporter) flushAll(ctx context.Context, dropOnTimeout bool) error 
 		}
 		if len(spans) > 0 {
 			if err := b.writer.WriteSpans(ctx, spans); err != nil {
-				b.droppedSpans.Add(int64(len(spans)))
+				b.addDroppedSpans(int64(len(spans)))
 				errs = append(errs, err)
 			}
 		}
 		if len(usage) > 0 {
 			if err := b.writer.WriteUsage(ctx, usage); err != nil {
-				b.droppedUsage.Add(int64(len(usage)))
+				b.addDroppedUsage(int64(len(usage)))
 				errs = append(errs, err)
 			}
 		}
@@ -464,7 +486,7 @@ func (b *BatchExporter) dropRemaining() {
 	for draining := true; draining; {
 		select {
 		case <-b.spanCh:
-			b.droppedSpans.Add(1)
+			b.addDroppedSpans(1)
 		default:
 			draining = false
 		}
@@ -472,7 +494,7 @@ func (b *BatchExporter) dropRemaining() {
 	for draining := true; draining; {
 		select {
 		case <-b.usageCh:
-			b.droppedUsage.Add(1)
+			b.addDroppedUsage(1)
 		default:
 			draining = false
 		}

@@ -1007,29 +1007,20 @@ func TestBrowserTabsSnapshotActAndErrorMapping(t *testing.T) {
 func TestScreenHelperBranchesAndCacheEviction(t *testing.T) {
 	t.Parallel()
 
-	rect := &cua.Rect{X: 10, Y: 20, W: 40, H: 60}
 	for _, tc := range []struct {
-		name   string
-		act    cua.Action
-		bounds *cua.Rect
-		wantX  int
-		wantY  int
-		wantOK bool
-		label  string
+		name  string
+		act   cua.Action
+		label string
 	}{
-		{name: "drag", act: cua.Action{Kind: cua.ActDrag, X: 1, Y: 2, ToX: 90, ToY: 95}, bounds: nil, wantX: 90, wantY: 95, wantOK: true, label: "drag (1,2)->(90,95)"},
-		{name: "click_with_bounds", act: cua.Action{Kind: cua.ActClick, Ref: "e1"}, bounds: rect, wantX: 30, wantY: 50, wantOK: true, label: "click @e1"},
-		{name: "hover_xy", act: cua.Action{Kind: cua.ActHover, X: 15, Y: 25}, bounds: nil, wantX: 15, wantY: 25, wantOK: true, label: "hover (15,25)"},
-		{name: "scroll_untargeted", act: cua.Action{Kind: cua.ActScroll, DeltaY: 50}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "scroll"},
-		{name: "fill_targeted", act: cua.Action{Kind: cua.ActFill, Ref: "@e2"}, bounds: rect, wantX: 30, wantY: 50, wantOK: true, label: "fill @e2"},
-		{name: "press_key_only", act: cua.Action{Kind: cua.ActPress, Key: "Return"}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "press Return"},
-		{name: "wait_settle", act: cua.Action{Kind: cua.ActWaitSettle}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "wait_settle"},
-		{name: "unknown_kind", act: cua.Action{Kind: cua.ActionKind("other")}, bounds: nil, wantX: 0, wantY: 0, wantOK: false, label: "other"},
+		{name: "drag", act: cua.Action{Kind: cua.ActDrag, X: 1, Y: 2, ToX: 90, ToY: 95}, label: "drag (1,2)->(90,95)"},
+		{name: "click_with_bounds", act: cua.Action{Kind: cua.ActClick, Ref: "e1"}, label: "click @e1"},
+		{name: "hover_xy", act: cua.Action{Kind: cua.ActHover, X: 15, Y: 25}, label: "hover (15,25)"},
+		{name: "scroll_untargeted", act: cua.Action{Kind: cua.ActScroll, DeltaY: 50}, label: "scroll"},
+		{name: "fill_targeted", act: cua.Action{Kind: cua.ActFill, Ref: "@e2"}, label: "fill @e2"},
+		{name: "press_key_only", act: cua.Action{Kind: cua.ActPress, Key: "Return"}, label: "press Return"},
+		{name: "wait_settle", act: cua.Action{Kind: cua.ActWaitSettle}, label: "wait_settle"},
+		{name: "unknown_kind", act: cua.Action{Kind: cua.ActionKind("other")}, label: "other"},
 	} {
-		x, y, ok := agentCursorTarget(tc.act, tc.bounds)
-		if x != tc.wantX || y != tc.wantY || ok != tc.wantOK {
-			t.Errorf("%s: agentCursorTarget = (%d, %d, %v), want (%d, %d, %v)", tc.name, x, y, ok, tc.wantX, tc.wantY, tc.wantOK)
-		}
 		if gotLabel := formatStepLabel(tc.act); gotLabel != tc.label {
 			t.Errorf("%s: formatStepLabel = %q, want %q", tc.name, gotLabel, tc.label)
 		}
@@ -1178,9 +1169,6 @@ func TestScreenFocusAndBrowserHudActivityAndStopTakeover(t *testing.T) {
 	}
 	if got := formatBrowserStepLabel(browser.Action{Kind: browser.ActionKind(ui.ActionWait), TimeoutMs: 2500}); got != "wait 2500ms" {
 		t.Fatalf("formatBrowserStepLabel(wait) = %q", got)
-	}
-	if _, _, ok := agentCursorTarget(cua.Action{Kind: cua.ActionKind(ui.ActionWait), TimeoutMs: 2500}, nil); ok {
-		t.Fatal("expected wait action not to move agent cursor target")
 	}
 }
 

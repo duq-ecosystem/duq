@@ -233,3 +233,40 @@ func TestPrepareTrayIcons(t *testing.T) {
 		t.Fatalf("prepareTrayIcons(read-only) = %q, want empty", got)
 	}
 }
+
+func TestDesktopAllowedTrimsAndFoldsOff(t *testing.T) {
+	t.Parallel()
+	if desktopAllowed(nil) {
+		t.Fatal("desktopAllowed(nil) = true, want false")
+	}
+	for _, offVal := range []string{"off", "OFF", "  Off \t"} {
+		env := func(k string) (string, bool) {
+			switch k {
+			case "DUQ_NODE_HUD":
+				return offVal, true
+			case "DISPLAY":
+				return ":0", true
+			default:
+				return "", false
+			}
+		}
+		if desktopAllowed(env) {
+			t.Fatalf("desktopAllowed(DUQ_NODE_HUD=%q) = true, want false", offVal)
+		}
+	}
+	if !desktopAllowed(func(k string) (string, bool) {
+		switch k {
+		case "DUQ_NODE_HUD":
+			return " on ", true
+		case "WAYLAND_DISPLAY":
+			return "wayland-0", true
+		default:
+			return "", false
+		}
+	}) {
+		t.Fatal("desktopAllowed(WAYLAND_DISPLAY + on) = false, want true")
+	}
+	if desktopAllowed(func(string) (string, bool) { return "", false }) {
+		t.Fatal("desktopAllowed(no display) = true, want false")
+	}
+}

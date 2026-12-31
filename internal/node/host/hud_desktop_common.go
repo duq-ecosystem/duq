@@ -156,6 +156,40 @@ func parseVersionPart(parts []string, idx int) int {
 	return v
 }
 
+func lookupEnvAny(env func(string) (string, bool), keys ...string) string {
+	if env == nil {
+		return ""
+	}
+	for _, key := range keys {
+		if v, ok := env(key); ok {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func webview2AppRoots(env func(string) (string, bool)) []string {
+	var appRoots []string
+	for _, keys := range [][]string{
+		{"PROGRAMFILES(X86)", "ProgramFiles(x86)", "programfiles(x86)"},
+		{"PROGRAMFILES", "ProgramFiles", "programfiles"},
+		{"LOCALAPPDATA", "LocalAppData", "localappdata"},
+	} {
+		base := lookupEnvAny(env, keys...)
+		if base == "" {
+			continue
+		}
+		appRoots = append(appRoots,
+			filepath.Join(base, "Microsoft", "EdgeWebView", "Application"),
+			filepath.Join(base, "Microsoft", "EdgeCore"),
+			filepath.Join(base, "Microsoft", "Edge", "Application"),
+		)
+	}
+	return appRoots
+}
+
 func resolveWebView2DLL(
 	regDirs, appRoots []string,
 	goarch string,
