@@ -612,20 +612,25 @@ def _whisper_log_mel(samples: np.ndarray) -> np.ndarray:
 class SmartTurnDetector:
     """Smart Turn v3.2 semantic end-of-turn detector via ONNX Runtime."""
 
+    last_prob: float | None = None
+
     def __init__(self, model_path: Path, threshold: float = 0.65) -> None:
         import onnxruntime as ort
 
         self._session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
         self._input_name: str = self._session.get_inputs()[0].name
         self._threshold = threshold
+        self.last_prob = None
 
     def is_complete(self, pcm: bytes) -> bool:
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         if samples.size == 0:
+            self.last_prob = 0.0
             return False
         features = _whisper_log_mel(samples)
         outputs = self._session.run(None, {self._input_name: features})
         prob = float(np.asarray(outputs[0]).flat[0])
+        self.last_prob = prob
         return prob >= self._threshold
 
 

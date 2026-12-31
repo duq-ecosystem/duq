@@ -5,6 +5,7 @@ import contextlib
 import json
 import logging
 import re
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -20,6 +21,13 @@ from duq_voice.speech import (
     pcm_rms,
     pcm_to_opus_frames,
     split_clauses,
+)
+from duq_voice.telemetry import (
+    elapsed_ms,
+    make_telemetry_event,
+    new_traceparent,
+    resolve_traceparent,
+    unix_ms_now,
 )
 
 SleepFn = Callable[[float], Awaitable[None]]
@@ -88,8 +96,11 @@ class BareVoiceSession:
         on_speaker_rejected: Callable[[], bool] | None = None,
         on_utterance_pcm: Callable[[bytes], None] | None = None,
         on_user_utterance: Callable[[str], Awaitable[None]] | None = None,
+        on_user_turn: Callable[[str, str, list[voice_pb2.TelemetryEvent]], Awaitable[None]]
+        | None = None,
         on_barge_in_cancel: Callable[[str], Awaitable[None]] | None = None,
         emit_fn: Callable[[voice_pb2.AudioDown], None] | None = None,
+        emit_telemetry: Callable[[voice_pb2.TelemetryEvent], None] | None = None,
         sleep_fn: SleepFn = asyncio.sleep,
         now_ms_fn: NowMsFn = _default_now_ms,
         rtt_margin_ms: int = 1200,
@@ -117,6 +128,7 @@ class BareVoiceSession:
         self._on_speaker_rejected = on_speaker_rejected
         self._on_utterance_pcm = on_utterance_pcm
         self._on_user_utterance = on_user_utterance
+        self._on_user_turn = on_user_turn
         self._on_barge_in_cancel = on_barge_in_cancel
         self._sleep = sleep_fn
         self._now_ms = now_ms_fn
@@ -124,6 +136,10 @@ class BareVoiceSession:
         self._playing = False
         self._thinking = False
         self._emit_fn: Callable[[voice_pb2.AudioDown], None] | None = emit_fn
+        self._emit_telemetry: Callable[[voice_pb2.TelemetryEvent], None] | None = emit_telemetry
+        self._turn_id: str = ""
+        self._traceparent: str = ""
+        self._pending_telemetry: deque[voice_pb2.TelemetryEvent] = deque(maxlen=64)
         self._clause_spans: list[_ClauseSpan] = []
         self._current_play_text: str = ""
         self._last_play_text: str = ""
@@ -175,6 +191,31 @@ class BareVoiceSession:
             if seq >= span.start_seq:
                 played.append(span.text)
         return " ".join(played)
+
+    @property
+    def turn_id(self) -> str:
+        return self._turn_id
+
+    @property
+    def traceparent(self) -> str:
+        return self._traceparent
+
+    def bind_turn(self, turn_id: str, traceparent: str = "") -> str:
+        """Bind active turn_id and W3C traceparent for logs and emitted telemetry events."""
+        self._turn_id = turn_id
+        self._traceparent = resolve_traceparent(traceparent)
+        return self._traceparent
+
+    def drain_telemetry_events(self) -> list[voice_pb2.TelemetryEvent]:
+        """Pop buffered TelemetryEvent records in emission order."""
+        events = list(self._pending_telemetry)
+        self._pending_telemetry.clear()
+        return events
+
+    def _clear_telemetry_turn(self) -> None:
+        self._turn_id = ""
+        self._traceparent = ""
+        self._pending_telemetry.clear()
 
     def cancel_playback(self) -> None:
         """Signal any active play_text call to stop immediately."""
@@ -244,6 +285,7 @@ class BareVoiceSession:
         self._utt_speech_bytes = 0
         self._utt_silence_ms = 0.0
         self._turn_checked = False
+        self._clear_telemetry_turn()
         self._reset_barge_probe()
         self._barge_preroll.clear()
         self._utt_preroll.clear()
@@ -325,6 +367,10 @@ class BareVoiceSession:
         emitted_in_play = 0
         paced_frames = 0
         pace_origin_ms: float | None = None
+        play_start_ns = time.monotonic_ns()
+        ttfa_recorded = False
+        ttfa_event: voice_pb2.TelemetryEvent | None = None
+        cancelled_exc = False
 
         try:
             for idx, clause in enumerate(clauses):
@@ -395,6 +441,12 @@ class BareVoiceSession:
                             opus_frame=frame,
                         )
                     )
+                    if not ttfa_recorded:
+                        ttfa_recorded = True
+                        ttfa_ms = elapsed_ms(play_start_ns)
+                        ttfa_event = self._record_stage(
+                            "tts_ttfa_ms", duration_ms=ttfa_ms, ok=True, chars=len(text)
+                        )
                     emitted_in_play += 1
                     if emitted_in_play < prebuffer:
                         continue
@@ -407,6 +459,10 @@ class BareVoiceSession:
 
                 if self.last_interrupted:
                     break
+        except asyncio.CancelledError:
+            cancelled_exc = True
+            self.last_interrupted = True
+            raise
         finally:
             if next_task is not None and not next_task.done():
                 next_task.cancel()
@@ -419,6 +475,28 @@ class BareVoiceSession:
                     self._echo_guard_until_ms = self._now_ms() + unacked_ms + 700.0
                 self._playing = False
                 self._current_play_text = ""
+            if cancelled_exc:
+                if ttfa_event is not None:
+                    with contextlib.suppress(ValueError):
+                        self._pending_telemetry.remove(ttfa_event)
+                total_ms = elapsed_ms(play_start_ns)
+                if not ttfa_recorded:
+                    self._record_stage(
+                        "tts_ttfa_ms",
+                        duration_ms=total_ms,
+                        ok=False,
+                        buffer=False,
+                        chars=len(text),
+                    )
+                played_cancel = self.played_text_for_ack()
+                self._record_stage(
+                    "playback_interrupted",
+                    duration_ms=total_ms,
+                    ok=False,
+                    buffer=False,
+                    interrupted=True,
+                    chars=len(played_cancel),
+                )
 
         if self._cancel_event.is_set():
             played = (
@@ -441,6 +519,25 @@ class BareVoiceSession:
                     ),
                 )
             )
+        total_ms = elapsed_ms(play_start_ns)
+        if not ttfa_recorded:
+            self._record_stage("tts_ttfa_ms", duration_ms=total_ms, ok=False, chars=len(text))
+        interrupted = (
+            self.last_interrupted or self._cancel_event.is_set() or self.epoch != play_epoch
+        )
+        if interrupted:
+            self.last_interrupted = True
+        ev_name = "playback_interrupted" if interrupted else "playback_finished"
+        self._record_stage(
+            ev_name,
+            duration_ms=total_ms,
+            ok=not interrupted,
+            interrupted=interrupted,
+            chars=len(played),
+        )
+        if self._utt_active:
+            self._turn_id = ""
+            self._traceparent = new_traceparent()
         return played
 
     def _emitted_play_text(self) -> str:
@@ -471,7 +568,61 @@ class BareVoiceSession:
 
     def _log_event(self, event: str, **fields: object) -> None:
         if _LOG.isEnabledFor(logging.INFO):
-            _LOG.info(json.dumps({"event": event, "node": self.node, **fields}))
+            payload: dict[str, object] = {
+                "event": event,
+                "node": self.node,
+                "unix_ms": unix_ms_now(),
+            }
+            if self._turn_id:
+                payload["turn_id"] = self._turn_id
+            if self._traceparent:
+                payload["traceparent"] = self._traceparent
+            payload.update(fields)
+            _LOG.info(json.dumps(payload))
+
+    def _emit_stage(
+        self,
+        name: str,
+        *,
+        duration_ms: int = 0,
+        ok: bool = True,
+        buffer: bool = True,
+        **attrs: object,
+    ) -> voice_pb2.TelemetryEvent | None:
+        try:
+            event = make_telemetry_event(
+                name,
+                duration_ms=duration_ms,
+                ok=ok,
+                unix_ms=unix_ms_now(),
+                **attrs,
+            )
+            if buffer:
+                self._pending_telemetry.append(event)
+            if self._emit_telemetry is not None:
+                self._emit_telemetry(event)
+            return event
+        except Exception:
+            _LOG.debug("telemetry emit failed for %s", name, exc_info=True)
+            return None
+
+    def _record_stage(
+        self,
+        name: str,
+        *,
+        duration_ms: int = 0,
+        ok: bool = True,
+        buffer: bool = True,
+        **attrs: object,
+    ) -> voice_pb2.TelemetryEvent | None:
+        self._log_event(name, duration_ms=duration_ms, ok=ok, **attrs)
+        return self._emit_stage(
+            name,
+            duration_ms=duration_ms,
+            ok=ok,
+            buffer=buffer,
+            **attrs,
+        )
 
     async def _check_utterance_speaker(
         self,
@@ -483,6 +634,7 @@ class BareVoiceSession:
     ) -> tuple[bool, bool, float]:
         if self._verify_speaker is None:
             return True, False, 1.0
+        verify_start_ns = time.monotonic_ns()
         if len(verify_utt) >= 16000:
             probe = verify_utt
         elif unconfirmed_wake or echo_guarded:
@@ -496,9 +648,11 @@ class BareVoiceSession:
             matched, score = await asyncio.to_thread(self._verify_speaker, probe)
         else:
             matched, score = False, 0.0
-        self._log_event(
+        self._record_stage(
             "speaker_verified",
-            matched=matched,
+            duration_ms=elapsed_ms(verify_start_ns),
+            ok=bool(matched),
+            matched=bool(matched),
             score=round(score, 3),
             pcm_bytes=pcm_len,
         )
@@ -550,6 +704,7 @@ class BareVoiceSession:
                 utt, verify_utt, speech_end, unconfirmed_wake, echo_guarded
             )
             if not allowed:
+                self._clear_telemetry_turn()
                 if self._thinking:
                     return
                 if self._on_speaker_rejected is not None and self._on_speaker_rejected():
@@ -568,18 +723,31 @@ class BareVoiceSession:
                     if self._owner_rms_ema > 0.0
                     else utt_peak_rms
                 )
-        user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, stt_utt)).strip()
-        norm_user = _normalize_speech(user_text)
-        if (
-            len(norm_user) < 2
-            or norm_user in _BREATH_FILLERS
-            or (
-                echo_guarded
-                and (self._verify_speaker is None or verify_score < 0.25)
-                and self._is_echo_or_empty(user_text, utt_echo_text)
+        stt_start_ns = time.monotonic_ns()
+        stt_ok = False
+        user_text = ""
+        try:
+            user_text = (await asyncio.to_thread(self._recognizer.transcribe_pcm, stt_utt)).strip()
+            norm_user = _normalize_speech(user_text)
+            if (
+                len(norm_user) < 2
+                or norm_user in _BREATH_FILLERS
+                or (
+                    echo_guarded
+                    and (self._verify_speaker is None or verify_score < 0.25)
+                    and self._is_echo_or_empty(user_text, utt_echo_text)
+                )
+            ):
+                user_text = ""
+            stt_ok = True
+        finally:
+            self._record_stage(
+                "stt_ms",
+                duration_ms=elapsed_ms(stt_start_ns),
+                ok=stt_ok,
+                pcm_bytes=len(stt_utt),
+                chars=len(user_text),
             )
-        ):
-            user_text = ""
         self._log_event(
             "utterance_finalized",
             pcm_bytes=len(stt_utt),
@@ -587,19 +755,25 @@ class BareVoiceSession:
         )
         if user_text:
             self._emit_hud(voice_pb2.HUD_PHASE_THINKING, user_text=user_text)
-            if self._on_user_utterance is not None:
+            if self._on_user_turn is not None or self._on_user_utterance is not None:
                 self._thinking = True
+                snap_tp = resolve_traceparent(self._traceparent)
+                snap_events = self.drain_telemetry_events()
                 if self._reply_task is not None and not self._reply_task.done():
                     self._reply_task.cancel()
-                self._reply_task = asyncio.create_task(self._run_turn(user_text))
-        elif not self._thinking:
-            if (
-                unconfirmed_wake
-                and self._on_speaker_rejected is not None
-                and self._on_speaker_rejected()
-            ):
-                return
-            self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
+                self._reply_task = asyncio.create_task(
+                    self._run_turn(user_text, snap_tp, snap_events)
+                )
+        else:
+            self._clear_telemetry_turn()
+            if not self._thinking:
+                if (
+                    unconfirmed_wake
+                    and self._on_speaker_rejected is not None
+                    and self._on_speaker_rejected()
+                ):
+                    return
+                self._emit_hud(voice_pb2.HUD_PHASE_IDLE)
 
     async def _utt_idle_loop(self) -> None:
         with contextlib.suppress(asyncio.CancelledError):
@@ -650,10 +824,13 @@ class BareVoiceSession:
         if barge_verifier is not None:
             if len(pcm_snap) < 12800:
                 return
+            verify_start_ns = time.monotonic_ns()
             matched, score = await asyncio.to_thread(barge_verifier, pcm_snap)
-            self._log_event(
+            self._record_stage(
                 "barge_in_speaker_verified",
-                matched=matched,
+                duration_ms=elapsed_ms(verify_start_ns),
+                ok=bool(matched),
+                matched=bool(matched),
                 score=round(score, 3),
                 pcm_bytes=len(pcm_snap),
             )
@@ -730,7 +907,9 @@ class BareVoiceSession:
                     self._utt_silence_ms = 0.0
                     self._turn_checked = False
                     self._last_utt_frame_ms = now
-                    self._log_event("utterance_started", frame_rms=round(frame_rms, 1))
+                    self._turn_id = ""
+                    self._traceparent = new_traceparent()
+                    self._record_stage("utterance_started", frame_rms=round(frame_rms, 1))
                     if not self._thinking:
                         self._emit_hud(voice_pb2.HUD_PHASE_LISTENING)
                     if self._utt_flush_task is None or self._utt_flush_task.done():
@@ -771,8 +950,22 @@ class BareVoiceSession:
                         len(self._utt_pcm),
                         self._utt_speech_bytes + self._TURN_PROBE_TAIL_BYTES,
                     )
+                    turn_start_ns = time.monotonic_ns()
                     turn_done = await asyncio.to_thread(
                         self._turn_detector.is_complete, bytes(self._utt_pcm[:probe_end])
+                    )
+                    raw_prob = getattr(self._turn_detector, "last_prob", None)
+                    prob = (
+                        round(float(raw_prob), 3)
+                        if isinstance(raw_prob, (int, float)) and not isinstance(raw_prob, bool)
+                        else (1.0 if turn_done else 0.0)
+                    )
+                    self._record_stage(
+                        "smart_turn",
+                        duration_ms=elapsed_ms(turn_start_ns),
+                        ok=True,
+                        prob=prob,
+                        complete=turn_done,
                     )
                 if turn_done:
                     await self._finalize_utterance()
@@ -812,11 +1005,17 @@ class BareVoiceSession:
         else:
             self._barge_preroll.append(pcm)
 
-    async def _run_turn(self, user_text: str) -> None:
-        if self._on_user_utterance is None:
-            return
+    async def _run_turn(
+        self,
+        user_text: str,
+        traceparent: str,
+        events: list[voice_pb2.TelemetryEvent],
+    ) -> None:
         with contextlib.suppress(asyncio.CancelledError):
-            await self._on_user_utterance(user_text)
+            if self._on_user_turn is not None:
+                await self._on_user_turn(user_text, traceparent, events)
+            elif self._on_user_utterance is not None:
+                await self._on_user_utterance(user_text)
 
     async def _commit_barge_in(self, verify_score: float = 1.0) -> None:
         played = self.played_text_for_ack()
@@ -861,6 +1060,10 @@ class BareVoiceSession:
                     hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_LISTENING),
                 )
             )
+        if self._turn_id:
+            self._record_stage("barge_in_committed", ok=True, turn_id=self._turn_id)
+        else:
+            self._record_stage("barge_in_committed", ok=True)
         if self._on_barge_in_cancel is not None:
             await self._on_barge_in_cancel(played)
 

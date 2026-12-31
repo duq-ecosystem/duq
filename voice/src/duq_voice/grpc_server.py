@@ -23,6 +23,7 @@ from duq_voice.speech import (
     decode_wav_pcm,
     split_sentences,
 )
+from duq_voice.telemetry import new_traceparent, resolve_traceparent
 
 _LOG = logging.getLogger("duq_voice")
 
@@ -55,6 +56,7 @@ class StreamHub:
         rtt_margin_ms: int = 1200,
         barge_in_min_rms: float = 0.0,
         speech_min_rms: float = 0.0,
+        emit_telemetry: Callable[[voice_pb2.TelemetryEvent], None] | None = None,
     ) -> None:
         self._recognizer = recognizer
         self._synthesizer = synthesizer
@@ -64,6 +66,7 @@ class StreamHub:
         self._rtt_margin_ms = rtt_margin_ms
         self._barge_in_min_rms = barge_in_min_rms
         self._speech_min_rms = speech_min_rms
+        self._emit_telemetry = emit_telemetry
         self._arbiter = WakeArbiter(arbitration_ms=arbitration_ms)
         self._nodes: dict[str, _ConnectedNode] = {}
         self._node_events: dict[str, asyncio.Event] = {}
@@ -116,6 +119,8 @@ class StreamHub:
         self._active_until.pop(node, None)
         self._drop_until[node] = now + 1.5
         prev = self._play_tasks.pop(node, None)
+        hang_tp = conn.session.traceparent
+        hang_events = conn.session.drain_telemetry_events()
         conn.session.hang_up()
         if prev is not None and not prev.done():
             prev.cancel()
@@ -135,7 +140,14 @@ class StreamHub:
             )
         )
         if notify_brain and was_live:
-            self._emit_brain_event(voice_pb2.BrainEvent(node=node, hang_up=True))
+            self._emit_brain_event(
+                voice_pb2.BrainEvent(
+                    node=node,
+                    hang_up=True,
+                    traceparent=resolve_traceparent(hang_tp) if hang_events else hang_tp,
+                    telemetry_events=hang_events,
+                )
+            )
 
     def _deactivate_other_nodes(self, except_node: str, now: float) -> None:
         for other_name, other_conn in list(self._nodes.items()):
@@ -206,6 +218,8 @@ class StreamHub:
                         hud=voice_pb2.HudState(phase=voice_pb2.HUD_PHASE_IDLE),
                     )
                 )
+            play_tp = resolve_traceparent(cmd.traceparent)
+            events = conn.session.drain_telemetry_events() if conn is not None else []
             self._emit_brain_event(
                 voice_pb2.BrainEvent(
                     turn_id=cmd.turn_id,
@@ -213,6 +227,8 @@ class StreamHub:
                     playback_finished=True,
                     interrupted=conn is None,
                     played_text="",
+                    traceparent=play_tp,
+                    telemetry_events=events,
                 )
             )
             return
@@ -227,8 +243,11 @@ class StreamHub:
         async def _run() -> None:
             with contextlib.suppress(asyncio.CancelledError):
                 async with conn.play_lock:
+                    conn.session.drain_telemetry_events()
+                    play_tp = conn.session.bind_turn(cmd.turn_id, cmd.traceparent)
                     played = await conn.session.play_text(cmd.text, conn.down_queue.put_nowait)
                     interrupted = conn.session.last_interrupted
+                    events = conn.session.drain_telemetry_events()
                     self._emit_brain_event(
                         voice_pb2.BrainEvent(
                             turn_id=cmd.turn_id,
@@ -236,6 +255,8 @@ class StreamHub:
                             playback_finished=True,
                             interrupted=interrupted,
                             played_text=played,
+                            traceparent=play_tp,
+                            telemetry_events=events,
                         )
                     )
                     if cmd.end_call and not interrupted:
@@ -262,17 +283,26 @@ class StreamHub:
     def register(self, node: str) -> _ConnectedNode:
         down_queue: asyncio.Queue[voice_pb2.AudioDown | None] = asyncio.Queue()
 
-        async def on_utterance(text: str) -> None:
+        async def on_utterance(
+            text: str,
+            traceparent: str,
+            events: list[voice_pb2.TelemetryEvent],
+        ) -> None:
             current = self._nodes.get(node)
             if current is not None:
                 current.in_call = True
             self._turn_seq += 1
             turn_id = f"{node}-{self._turn_seq}"
+            tp = resolve_traceparent(traceparent)
+            if current is not None and current.session.traceparent == tp:
+                current.session.bind_turn(turn_id, tp)
             self._emit_brain_event(
                 voice_pb2.BrainEvent(
                     turn_id=turn_id,
                     node=node,
                     user_text=text,
+                    traceparent=tp,
+                    telemetry_events=events,
                 )
             )
 
@@ -300,8 +330,9 @@ class StreamHub:
             is_call_confirmed=is_call_confirmed,
             on_speaker_rejected=on_speaker_rejected,
             on_utterance_pcm=lambda pcm: self._record_utterance_pcm(node, pcm),
-            on_user_utterance=on_utterance,
+            on_user_turn=on_utterance,
             emit_fn=down_queue.put_nowait,
+            emit_telemetry=self._emit_telemetry,
             rtt_margin_ms=self._rtt_margin_ms,
             barge_in_min_rms=self._barge_in_min_rms,
             speech_min_rms=self._speech_min_rms,
@@ -365,7 +396,14 @@ class StreamHub:
             conn.down_queue.put_nowait(msg)
 
         async with conn.play_lock:
-            await conn.session.play_text(prompt, emit)
+            conn.session.drain_telemetry_events()
+            conn.session.bind_turn("", new_traceparent())
+            try:
+                await conn.session.play_text(prompt, emit)
+            finally:
+                conn.session.drain_telemetry_events()
+                if not conn.session._utt_active:
+                    conn.session._clear_telemetry_turn()
             if not conn.session.last_interrupted:
                 self._active_until[node] = self._now() + self._CALL_LEASE_S
                 conn.down_queue.put_nowait(
@@ -519,6 +557,8 @@ class StreamHub:
             if ring_waiter is not None and not ring_waiter.done():
                 ring_waiter.set_result(("declined", node))
             prev = self._play_tasks.pop(node, None)
+            hang_tp = conn.session.traceparent
+            hang_events = conn.session.drain_telemetry_events()
             conn.session.hang_up()
             if prev is not None and not prev.done():
                 prev.cancel()
@@ -535,6 +575,8 @@ class StreamHub:
                     voice_pb2.BrainEvent(
                         node=node,
                         hang_up=True,
+                        traceparent=resolve_traceparent(hang_tp) if hang_events else hang_tp,
+                        telemetry_events=hang_events,
                     )
                 )
             return

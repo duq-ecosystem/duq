@@ -156,8 +156,29 @@ class AudioDown(_message.Message):
     hud: HudState
     def __init__(self, node: _Optional[str] = ..., epoch: _Optional[int] = ..., seq: _Optional[int] = ..., opus_frame: _Optional[bytes] = ..., control: _Optional[_Union[Control, str]] = ..., hud: _Optional[_Union[HudState, _Mapping]] = ...) -> None: ...
 
+class TelemetryEvent(_message.Message):
+    __slots__ = ("name", "duration_ms", "ok", "attributes", "unix_ms")
+    class AttributesEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    OK_FIELD_NUMBER: _ClassVar[int]
+    ATTRIBUTES_FIELD_NUMBER: _ClassVar[int]
+    UNIX_MS_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    duration_ms: int
+    ok: bool
+    attributes: _containers.ScalarMap[str, str]
+    unix_ms: int
+    def __init__(self, name: _Optional[str] = ..., duration_ms: _Optional[int] = ..., ok: _Optional[bool] = ..., attributes: _Optional[_Mapping[str, str]] = ..., unix_ms: _Optional[int] = ...) -> None: ...
+
 class BrainEvent(_message.Message):
-    __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text", "hang_up", "client_error")
+    __slots__ = ("turn_id", "node", "user_text", "playback_finished", "interrupted", "played_text", "hang_up", "client_error", "traceparent", "telemetry_events")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     USER_TEXT_FIELD_NUMBER: _ClassVar[int]
@@ -166,6 +187,8 @@ class BrainEvent(_message.Message):
     PLAYED_TEXT_FIELD_NUMBER: _ClassVar[int]
     HANG_UP_FIELD_NUMBER: _ClassVar[int]
     CLIENT_ERROR_FIELD_NUMBER: _ClassVar[int]
+    TRACEPARENT_FIELD_NUMBER: _ClassVar[int]
+    TELEMETRY_EVENTS_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     user_text: str
@@ -174,23 +197,27 @@ class BrainEvent(_message.Message):
     played_text: str
     hang_up: bool
     client_error: str
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ...) -> None: ...
+    traceparent: str
+    telemetry_events: _containers.RepeatedCompositeFieldContainer[TelemetryEvent]
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., user_text: _Optional[str] = ..., playback_finished: _Optional[bool] = ..., interrupted: _Optional[bool] = ..., played_text: _Optional[str] = ..., hang_up: _Optional[bool] = ..., client_error: _Optional[str] = ..., traceparent: _Optional[str] = ..., telemetry_events: _Optional[_Iterable[_Union[TelemetryEvent, _Mapping]]] = ...) -> None: ...
 
 class BrainCommand(_message.Message):
-    __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text", "end_call")
+    __slots__ = ("turn_id", "node", "text", "stop_mic", "status_text", "end_call", "traceparent")
     TURN_ID_FIELD_NUMBER: _ClassVar[int]
     NODE_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     STOP_MIC_FIELD_NUMBER: _ClassVar[int]
     STATUS_TEXT_FIELD_NUMBER: _ClassVar[int]
     END_CALL_FIELD_NUMBER: _ClassVar[int]
+    TRACEPARENT_FIELD_NUMBER: _ClassVar[int]
     turn_id: str
     node: str
     text: str
     stop_mic: bool
     status_text: str
     end_call: bool
-    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ..., status_text: _Optional[str] = ..., end_call: _Optional[bool] = ...) -> None: ...
+    traceparent: str
+    def __init__(self, turn_id: _Optional[str] = ..., node: _Optional[str] = ..., text: _Optional[str] = ..., stop_mic: _Optional[bool] = ..., status_text: _Optional[str] = ..., end_call: _Optional[bool] = ..., traceparent: _Optional[str] = ...) -> None: ...
 
 class CallRequest(_message.Message):
     __slots__ = ("node", "prompt", "reason", "timeout_ms")

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x18\x64uq/voice/v1/voice.proto\x12\x0c\x64uq.voice.v1\"5\n\x11TranscribeRequest\x12\r\n\x05\x61udio\x18\x01 \x01(\x0c\x12\x11\n\tmime_type\x18\x02 \x01(\t\"7\n\x12TranscribeResponse\x12\x0c\n\x04text\x18\x01 \x01(\t\x12\x13\n\x0b\x64uration_ms\x18\x02 \x01(\r\"1\n\x11SynthesizeRequest\x12\x0c\n\x04text\x18\x01 \x01(\t\x12\x0e\n\x06\x66ormat\x18\x02 \x01(\t\"O\n\x0fSynthesizeChunk\x12\x0b\n\x03seq\x18\x01 \x01(\x04\x12\r\n\x05\x61udio\x18\x02 \x01(\x0c\x12\x13\n\x0b\x64uration_ms\x18\x03 \x01(\r\x12\x0b\n\x03\x65of\x18\x04 \x01(\x08\"/\n\x0f\x43onverseRequest\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\"1\n\x10\x43onverseResponse\x12\x0f\n\x07started\x18\x01 \x01(\x08\x12\x0c\n\x04node\x18\x02 \x01(\t\"\xc6\x01\n\x07\x41udioUp\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\r\n\x05\x65poch\x18\x02 \x01(\x04\x12\x0b\n\x03seq\x18\x03 \x01(\x04\x12\x12\n\nopus_frame\x18\x04 \x01(\x0c\x12\x14\n\x0c\x61\x63k_down_seq\x18\x05 \x01(\x04\x12\x12\n\nwake_score\x18\x06 \x01(\x02\x12\x0f\n\x07hang_up\x18\x07 \x01(\x08\x12\x14\n\x0c\x63lient_error\x18\x08 \x01(\t\x12\x15\n\rcall_accepted\x18\t \x01(\x08\x12\x15\n\rcall_declined\x18\n \x01(\x08\"q\n\x08HudState\x12%\n\x05phase\x18\x01 \x01(\x0e\x32\x16.duq.voice.v1.HudPhase\x12\x11\n\tuser_text\x18\x02 \x01(\t\x12\x16\n\x0e\x61ssistant_text\x18\x03 \x01(\t\x12\x13\n\x0bstatus_text\x18\x04 \x01(\t\"\x96\x01\n\tAudioDown\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\r\n\x05\x65poch\x18\x02 \x01(\x04\x12\x0b\n\x03seq\x18\x03 \x01(\x04\x12\x12\n\nopus_frame\x18\x04 \x01(\x0c\x12&\n\x07\x63ontrol\x18\x05 \x01(\x0e\x32\x15.duq.voice.v1.Control\x12#\n\x03hud\x18\x06 \x01(\x0b\x32\x16.duq.voice.v1.HudState\"\xaa\x01\n\nBrainEvent\x12\x0f\n\x07turn_id\x18\x01 \x01(\t\x12\x0c\n\x04node\x18\x02 \x01(\t\x12\x11\n\tuser_text\x18\x03 \x01(\t\x12\x19\n\x11playback_finished\x18\x04 \x01(\x08\x12\x13\n\x0binterrupted\x18\x05 \x01(\x08\x12\x13\n\x0bplayed_text\x18\x06 \x01(\t\x12\x0f\n\x07hang_up\x18\x07 \x01(\x08\x12\x14\n\x0c\x63lient_error\x18\x08 \x01(\t\"t\n\x0c\x42rainCommand\x12\x0f\n\x07turn_id\x18\x01 \x01(\t\x12\x0c\n\x04node\x18\x02 \x01(\t\x12\x0c\n\x04text\x18\x03 \x01(\t\x12\x10\n\x08stop_mic\x18\x04 \x01(\x08\x12\x13\n\x0bstatus_text\x18\x05 \x01(\t\x12\x10\n\x08\x65nd_call\x18\x06 \x01(\x08\"O\n\x0b\x43\x61llRequest\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\x12\x0e\n\x06reason\x18\x03 \x01(\t\x12\x12\n\ntimeout_ms\x18\x04 \x01(\r\"H\n\x0c\x43\x61llResponse\x12*\n\x07outcome\x18\x01 \x01(\x0e\x32\x19.duq.voice.v1.CallOutcome\x12\x0c\n\x04node\x18\x02 \x01(\t\"J\n\x18\x45xtractVoiceprintRequest\x12\r\n\x05\x61udio\x18\x01 \x01(\x0c\x12\x11\n\tmime_type\x18\x02 \x01(\t\x12\x0c\n\x04node\x18\x03 \x01(\t\"C\n\x19\x45xtractVoiceprintResponse\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x13\n\x0b\x64uration_ms\x18\x02 \x01(\r\"A\n\x19SetOwnerVoiceprintRequest\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x11\n\tthreshold\x18\x02 \x01(\x02\"9\n\x1aSetOwnerVoiceprintResponse\x12\x0e\n\x06\x61\x63tive\x18\x01 \x01(\x08\x12\x0b\n\x03\x64im\x18\x02 \x01(\r*\x9a\x01\n\x07\x43ontrol\x12\x17\n\x13\x43ONTROL_UNSPECIFIED\x10\x00\x12\x15\n\x11\x43ONTROL_START_MIC\x10\x01\x12\x10\n\x0c\x43ONTROL_HOLD\x10\x02\x12\x12\n\x0e\x43ONTROL_RESUME\x10\x03\x12\x11\n\rCONTROL_CLEAR\x10\x04\x12\x14\n\x10\x43ONTROL_STOP_MIC\x10\x05\x12\x10\n\x0c\x43ONTROL_RING\x10\x06*\x99\x01\n\x08HudPhase\x12\x19\n\x15HUD_PHASE_UNSPECIFIED\x10\x00\x12\x12\n\x0eHUD_PHASE_IDLE\x10\x01\x12\x17\n\x13HUD_PHASE_LISTENING\x10\x02\x12\x16\n\x12HUD_PHASE_THINKING\x10\x03\x12\x16\n\x12HUD_PHASE_SPEAKING\x10\x04\x12\x15\n\x11HUD_PHASE_RINGING\x10\x05*\x97\x01\n\x0b\x43\x61llOutcome\x12\x1c\n\x18\x43\x41LL_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n\x15\x43\x41LL_OUTCOME_ACCEPTED\x10\x01\x12\x19\n\x15\x43\x41LL_OUTCOME_DECLINED\x10\x02\x12\x1a\n\x16\x43\x41LL_OUTCOME_NO_ANSWER\x10\x03\x12\x18\n\x14\x43\x41LL_OUTCOME_OFFLINE\x10\x04\x32\x89\x05\n\x0cVoiceService\x12O\n\nTranscribe\x12\x1f.duq.voice.v1.TranscribeRequest\x1a .duq.voice.v1.TranscribeResponse\x12N\n\nSynthesize\x12\x1f.duq.voice.v1.SynthesizeRequest\x1a\x1d.duq.voice.v1.SynthesizeChunk0\x01\x12I\n\x08\x43onverse\x12\x1d.duq.voice.v1.ConverseRequest\x1a\x1e.duq.voice.v1.ConverseResponse\x12<\n\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x01\x30\x01\x12\x41\n\x05\x42rain\x12\x1a.duq.voice.v1.BrainCommand\x1a\x18.duq.voice.v1.BrainEvent(\x01\x30\x01\x12=\n\x04\x43\x61ll\x12\x19.duq.voice.v1.CallRequest\x1a\x1a.duq.voice.v1.CallResponse\x12\x64\n\x11\x45xtractVoiceprint\x12&.duq.voice.v1.ExtractVoiceprintRequest\x1a\'.duq.voice.v1.ExtractVoiceprintResponse\x12g\n\x12SetOwnerVoiceprint\x12\'.duq.voice.v1.SetOwnerVoiceprintRequest\x1a(.duq.voice.v1.SetOwnerVoiceprintResponseB@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x18\x64uq/voice/v1/voice.proto\x12\x0c\x64uq.voice.v1\"5\n\x11TranscribeRequest\x12\r\n\x05\x61udio\x18\x01 \x01(\x0c\x12\x11\n\tmime_type\x18\x02 \x01(\t\"7\n\x12TranscribeResponse\x12\x0c\n\x04text\x18\x01 \x01(\t\x12\x13\n\x0b\x64uration_ms\x18\x02 \x01(\r\"1\n\x11SynthesizeRequest\x12\x0c\n\x04text\x18\x01 \x01(\t\x12\x0e\n\x06\x66ormat\x18\x02 \x01(\t\"O\n\x0fSynthesizeChunk\x12\x0b\n\x03seq\x18\x01 \x01(\x04\x12\r\n\x05\x61udio\x18\x02 \x01(\x0c\x12\x13\n\x0b\x64uration_ms\x18\x03 \x01(\r\x12\x0b\n\x03\x65of\x18\x04 \x01(\x08\"/\n\x0f\x43onverseRequest\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\"1\n\x10\x43onverseResponse\x12\x0f\n\x07started\x18\x01 \x01(\x08\x12\x0c\n\x04node\x18\x02 \x01(\t\"\xc6\x01\n\x07\x41udioUp\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\r\n\x05\x65poch\x18\x02 \x01(\x04\x12\x0b\n\x03seq\x18\x03 \x01(\x04\x12\x12\n\nopus_frame\x18\x04 \x01(\x0c\x12\x14\n\x0c\x61\x63k_down_seq\x18\x05 \x01(\x04\x12\x12\n\nwake_score\x18\x06 \x01(\x02\x12\x0f\n\x07hang_up\x18\x07 \x01(\x08\x12\x14\n\x0c\x63lient_error\x18\x08 \x01(\t\x12\x15\n\rcall_accepted\x18\t \x01(\x08\x12\x15\n\rcall_declined\x18\n \x01(\x08\"q\n\x08HudState\x12%\n\x05phase\x18\x01 \x01(\x0e\x32\x16.duq.voice.v1.HudPhase\x12\x11\n\tuser_text\x18\x02 \x01(\t\x12\x16\n\x0e\x61ssistant_text\x18\x03 \x01(\t\x12\x13\n\x0bstatus_text\x18\x04 \x01(\t\"\x96\x01\n\tAudioDown\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\r\n\x05\x65poch\x18\x02 \x01(\x04\x12\x0b\n\x03seq\x18\x03 \x01(\x04\x12\x12\n\nopus_frame\x18\x04 \x01(\x0c\x12&\n\x07\x63ontrol\x18\x05 \x01(\x0e\x32\x15.duq.voice.v1.Control\x12#\n\x03hud\x18\x06 \x01(\x0b\x32\x16.duq.voice.v1.HudState\"\xc5\x01\n\x0eTelemetryEvent\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x13\n\x0b\x64uration_ms\x18\x02 \x01(\x03\x12\n\n\x02ok\x18\x03 \x01(\x08\x12@\n\nattributes\x18\x04 \x03(\x0b\x32,.duq.voice.v1.TelemetryEvent.AttributesEntry\x12\x0f\n\x07unix_ms\x18\x05 \x01(\x03\x1a\x31\n\x0f\x41ttributesEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\xf7\x01\n\nBrainEvent\x12\x0f\n\x07turn_id\x18\x01 \x01(\t\x12\x0c\n\x04node\x18\x02 \x01(\t\x12\x11\n\tuser_text\x18\x03 \x01(\t\x12\x19\n\x11playback_finished\x18\x04 \x01(\x08\x12\x13\n\x0binterrupted\x18\x05 \x01(\x08\x12\x13\n\x0bplayed_text\x18\x06 \x01(\t\x12\x0f\n\x07hang_up\x18\x07 \x01(\x08\x12\x14\n\x0c\x63lient_error\x18\x08 \x01(\t\x12\x13\n\x0btraceparent\x18\t \x01(\t\x12\x36\n\x10telemetry_events\x18\n \x03(\x0b\x32\x1c.duq.voice.v1.TelemetryEvent\"\x89\x01\n\x0c\x42rainCommand\x12\x0f\n\x07turn_id\x18\x01 \x01(\t\x12\x0c\n\x04node\x18\x02 \x01(\t\x12\x0c\n\x04text\x18\x03 \x01(\t\x12\x10\n\x08stop_mic\x18\x04 \x01(\x08\x12\x13\n\x0bstatus_text\x18\x05 \x01(\t\x12\x10\n\x08\x65nd_call\x18\x06 \x01(\x08\x12\x13\n\x0btraceparent\x18\x07 \x01(\t\"O\n\x0b\x43\x61llRequest\x12\x0c\n\x04node\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\x12\x0e\n\x06reason\x18\x03 \x01(\t\x12\x12\n\ntimeout_ms\x18\x04 \x01(\r\"H\n\x0c\x43\x61llResponse\x12*\n\x07outcome\x18\x01 \x01(\x0e\x32\x19.duq.voice.v1.CallOutcome\x12\x0c\n\x04node\x18\x02 \x01(\t\"J\n\x18\x45xtractVoiceprintRequest\x12\r\n\x05\x61udio\x18\x01 \x01(\x0c\x12\x11\n\tmime_type\x18\x02 \x01(\t\x12\x0c\n\x04node\x18\x03 \x01(\t\"C\n\x19\x45xtractVoiceprintResponse\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x13\n\x0b\x64uration_ms\x18\x02 \x01(\r\"A\n\x19SetOwnerVoiceprintRequest\x12\x11\n\tembedding\x18\x01 \x03(\x02\x12\x11\n\tthreshold\x18\x02 \x01(\x02\"9\n\x1aSetOwnerVoiceprintResponse\x12\x0e\n\x06\x61\x63tive\x18\x01 \x01(\x08\x12\x0b\n\x03\x64im\x18\x02 \x01(\r*\x9a\x01\n\x07\x43ontrol\x12\x17\n\x13\x43ONTROL_UNSPECIFIED\x10\x00\x12\x15\n\x11\x43ONTROL_START_MIC\x10\x01\x12\x10\n\x0c\x43ONTROL_HOLD\x10\x02\x12\x12\n\x0e\x43ONTROL_RESUME\x10\x03\x12\x11\n\rCONTROL_CLEAR\x10\x04\x12\x14\n\x10\x43ONTROL_STOP_MIC\x10\x05\x12\x10\n\x0c\x43ONTROL_RING\x10\x06*\x99\x01\n\x08HudPhase\x12\x19\n\x15HUD_PHASE_UNSPECIFIED\x10\x00\x12\x12\n\x0eHUD_PHASE_IDLE\x10\x01\x12\x17\n\x13HUD_PHASE_LISTENING\x10\x02\x12\x16\n\x12HUD_PHASE_THINKING\x10\x03\x12\x16\n\x12HUD_PHASE_SPEAKING\x10\x04\x12\x15\n\x11HUD_PHASE_RINGING\x10\x05*\x97\x01\n\x0b\x43\x61llOutcome\x12\x1c\n\x18\x43\x41LL_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n\x15\x43\x41LL_OUTCOME_ACCEPTED\x10\x01\x12\x19\n\x15\x43\x41LL_OUTCOME_DECLINED\x10\x02\x12\x1a\n\x16\x43\x41LL_OUTCOME_NO_ANSWER\x10\x03\x12\x18\n\x14\x43\x41LL_OUTCOME_OFFLINE\x10\x04\x32\x89\x05\n\x0cVoiceService\x12O\n\nTranscribe\x12\x1f.duq.voice.v1.TranscribeRequest\x1a .duq.voice.v1.TranscribeResponse\x12N\n\nSynthesize\x12\x1f.duq.voice.v1.SynthesizeRequest\x1a\x1d.duq.voice.v1.SynthesizeChunk0\x01\x12I\n\x08\x43onverse\x12\x1d.duq.voice.v1.ConverseRequest\x1a\x1e.duq.voice.v1.ConverseResponse\x12<\n\x06Stream\x12\x15.duq.voice.v1.AudioUp\x1a\x17.duq.voice.v1.AudioDown(\x01\x30\x01\x12\x41\n\x05\x42rain\x12\x1a.duq.voice.v1.BrainCommand\x1a\x18.duq.voice.v1.BrainEvent(\x01\x30\x01\x12=\n\x04\x43\x61ll\x12\x19.duq.voice.v1.CallRequest\x1a\x1a.duq.voice.v1.CallResponse\x12\x64\n\x11\x45xtractVoiceprint\x12&.duq.voice.v1.ExtractVoiceprintRequest\x1a\'.duq.voice.v1.ExtractVoiceprintResponse\x12g\n\x12SetOwnerVoiceprint\x12\'.duq.voice.v1.SetOwnerVoiceprintRequest\x1a(.duq.voice.v1.SetOwnerVoiceprintResponseB@Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,12 +32,14 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'duq.voice.v1.voice_pb2', _g
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z>github.com/duq-ecosystem/duq/internal/gen/duq/voice/v1;voicev1'
-  _globals['_CONTROL']._serialized_start=1573
-  _globals['_CONTROL']._serialized_end=1727
-  _globals['_HUDPHASE']._serialized_start=1730
-  _globals['_HUDPHASE']._serialized_end=1883
-  _globals['_CALLOUTCOME']._serialized_start=1886
-  _globals['_CALLOUTCOME']._serialized_end=2037
+  _globals['_TELEMETRYEVENT_ATTRIBUTESENTRY']._loaded_options = None
+  _globals['_TELEMETRYEVENT_ATTRIBUTESENTRY']._serialized_options = b'8\001'
+  _globals['_CONTROL']._serialized_start=1872
+  _globals['_CONTROL']._serialized_end=2026
+  _globals['_HUDPHASE']._serialized_start=2029
+  _globals['_HUDPHASE']._serialized_end=2182
+  _globals['_CALLOUTCOME']._serialized_start=2185
+  _globals['_CALLOUTCOME']._serialized_end=2336
   _globals['_TRANSCRIBEREQUEST']._serialized_start=42
   _globals['_TRANSCRIBEREQUEST']._serialized_end=95
   _globals['_TRANSCRIBERESPONSE']._serialized_start=97
@@ -56,22 +58,26 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_HUDSTATE']._serialized_end=700
   _globals['_AUDIODOWN']._serialized_start=703
   _globals['_AUDIODOWN']._serialized_end=853
-  _globals['_BRAINEVENT']._serialized_start=856
-  _globals['_BRAINEVENT']._serialized_end=1026
-  _globals['_BRAINCOMMAND']._serialized_start=1028
-  _globals['_BRAINCOMMAND']._serialized_end=1144
-  _globals['_CALLREQUEST']._serialized_start=1146
-  _globals['_CALLREQUEST']._serialized_end=1225
-  _globals['_CALLRESPONSE']._serialized_start=1227
-  _globals['_CALLRESPONSE']._serialized_end=1299
-  _globals['_EXTRACTVOICEPRINTREQUEST']._serialized_start=1301
-  _globals['_EXTRACTVOICEPRINTREQUEST']._serialized_end=1375
-  _globals['_EXTRACTVOICEPRINTRESPONSE']._serialized_start=1377
-  _globals['_EXTRACTVOICEPRINTRESPONSE']._serialized_end=1444
-  _globals['_SETOWNERVOICEPRINTREQUEST']._serialized_start=1446
-  _globals['_SETOWNERVOICEPRINTREQUEST']._serialized_end=1511
-  _globals['_SETOWNERVOICEPRINTRESPONSE']._serialized_start=1513
-  _globals['_SETOWNERVOICEPRINTRESPONSE']._serialized_end=1570
-  _globals['_VOICESERVICE']._serialized_start=2040
-  _globals['_VOICESERVICE']._serialized_end=2689
+  _globals['_TELEMETRYEVENT']._serialized_start=856
+  _globals['_TELEMETRYEVENT']._serialized_end=1053
+  _globals['_TELEMETRYEVENT_ATTRIBUTESENTRY']._serialized_start=1004
+  _globals['_TELEMETRYEVENT_ATTRIBUTESENTRY']._serialized_end=1053
+  _globals['_BRAINEVENT']._serialized_start=1056
+  _globals['_BRAINEVENT']._serialized_end=1303
+  _globals['_BRAINCOMMAND']._serialized_start=1306
+  _globals['_BRAINCOMMAND']._serialized_end=1443
+  _globals['_CALLREQUEST']._serialized_start=1445
+  _globals['_CALLREQUEST']._serialized_end=1524
+  _globals['_CALLRESPONSE']._serialized_start=1526
+  _globals['_CALLRESPONSE']._serialized_end=1598
+  _globals['_EXTRACTVOICEPRINTREQUEST']._serialized_start=1600
+  _globals['_EXTRACTVOICEPRINTREQUEST']._serialized_end=1674
+  _globals['_EXTRACTVOICEPRINTRESPONSE']._serialized_start=1676
+  _globals['_EXTRACTVOICEPRINTRESPONSE']._serialized_end=1743
+  _globals['_SETOWNERVOICEPRINTREQUEST']._serialized_start=1745
+  _globals['_SETOWNERVOICEPRINTREQUEST']._serialized_end=1810
+  _globals['_SETOWNERVOICEPRINTRESPONSE']._serialized_start=1812
+  _globals['_SETOWNERVOICEPRINTRESPONSE']._serialized_end=1869
+  _globals['_VOICESERVICE']._serialized_start=2339
+  _globals['_VOICESERVICE']._serialized_end=2988
 # @@protoc_insertion_point(module_scope)
