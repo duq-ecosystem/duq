@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -175,7 +176,7 @@ func (m *Manager) upgradeTool(schema json.RawMessage) tools.Tool {
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			ver, err := m.Upgrade(ctx, args.Name, "tool:"+args.Name)
+			ver, err := m.Upgrade(ctx, args.Name, "tool:"+args.Name+":"+rand.Text())
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
@@ -234,7 +235,7 @@ func (m *Manager) listDirTool(schema json.RawMessage) tools.Tool {
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			res, err := m.ListDir(ctx, args.Node, args.Path, args.Recursive, args.MaxEntries, "tool:list_dir:"+args.Node)
+			res, err := m.ListDir(ctx, args.Node, args.Path, args.Recursive, args.MaxEntries, "tool:list_dir:"+args.Node+":"+rand.Text())
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
@@ -253,11 +254,11 @@ func (m *Manager) execTool(schema json.RawMessage) tools.Tool {
 			if err != nil || wrong != "" {
 				return failResult(wrong), err
 			}
-			res, err := m.ExecCommand(ctx, args.Node, args.Command, args.Workdir, args.TimeoutSeconds, "tool:exec:"+args.Node)
+			res, err := m.ExecCommand(ctx, args.Node, args.Command, args.Workdir, args.TimeoutSeconds, "tool:exec:"+args.Node+":"+rand.Text())
 			if err != nil {
 				return failResult(err.Error()), nil
 			}
-			return tools.Result{Content: formatExecResult(res)}, nil
+			return tools.Result{Content: formatExecResult(res), IsError: res.ExitCode != 0}, nil
 		},
 	}
 }
